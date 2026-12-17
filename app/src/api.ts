@@ -650,6 +650,99 @@ export function useClaimReward() {
   });
 }
 
+// ---------- Listino prezzi ----------
+
+export type PriceListItem = {
+  id: number;
+  name: string;
+  description: string;
+  unit: string;
+  unitPrice: number;
+  vatRate: number;
+  category: string;
+};
+
+export type PriceListItemInput = Omit<PriceListItem, "id">;
+
+function priceListItemFromRow(row: any): PriceListItem {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    unit: row.unit,
+    unitPrice: Number(row.unit_price),
+    vatRate: Number(row.vat_rate),
+    category: row.category,
+  };
+}
+
+export function useListPriceItems(search?: string) {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["price-list", userId, search ?? ""],
+    enabled: !!userId,
+    queryFn: async () => {
+      let query = supabase.from("price_list_items").select("*").eq("user_id", userId).order("name", { ascending: true });
+      if (search) query = query.ilike("name", `%${search}%`);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []).map(priceListItemFromRow);
+    },
+  });
+}
+
+export function useCreatePriceItem() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: PriceListItemInput }) => {
+      requireUserId(userId);
+      const { data: created, error } = await supabase
+        .from("price_list_items")
+        .insert({ user_id: userId, name: data.name, description: data.description, unit: data.unit, unit_price: data.unitPrice, vat_rate: data.vatRate, category: data.category })
+        .select("*")
+        .single();
+      if (error) throw error;
+      return priceListItemFromRow(created);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["price-list", userId] }),
+  });
+}
+
+export function useUpdatePriceItem() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: PriceListItemInput }) => {
+      const { data: updated, error } = await supabase
+        .from("price_list_items")
+        .update({ name: data.name, description: data.description, unit: data.unit, unit_price: data.unitPrice, vat_rate: data.vatRate, category: data.category })
+        .eq("id", id).eq("user_id", userId)
+        .select("*")
+        .single();
+      if (error) throw error;
+      return priceListItemFromRow(updated);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["price-list", userId] }),
+  });
+}
+
+export function useDeletePriceItem() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: number }) => {
+      const { error } = await supabase.from("price_list_items").delete().eq("id", id).eq("user_id", userId);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["price-list", userId] }),
+  });
+}
+
 // ---------- Account / ruolo ----------
 
 export function useIsAdmin() {
