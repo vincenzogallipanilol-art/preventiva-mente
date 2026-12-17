@@ -644,6 +644,99 @@ export function useClaimReward() {
   });
 }
 
+// ---------- Account / ruolo ----------
+
+export function useIsAdmin() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["account-role", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+      if (error) throw error;
+      return data?.role === "admin";
+    },
+  });
+}
+
+// ---------- Changelog / notifiche aggiornamenti ----------
+
+export type ChangelogEntry = {
+  id: number;
+  version: string | null;
+  title: string;
+  description: string;
+  audience: "all" | "admin";
+  publishedAt: string;
+  isRead: boolean;
+};
+
+export function useListChangelog() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["changelog", userId],
+    enabled: !!userId,
+    refetchInterval: 5 * 60 * 1000,
+    queryFn: async () => {
+      const { data: entries, error } = await supabase
+        .from("changelog_entries")
+        .select("*")
+        .order("published_at", { ascending: false })
+        .limit(30);
+      if (error) throw error;
+      const { data: reads, error: readsError } = await supabase.from("changelog_reads").select("entry_id").eq("user_id", userId);
+      if (readsError) throw readsError;
+      const readIds = new Set((reads ?? []).map((r) => r.entry_id));
+      return (entries ?? []).map((row): ChangelogEntry => ({
+        id: row.id,
+        version: row.version,
+        title: row.title,
+        description: row.description,
+        audience: row.audience,
+        publishedAt: row.published_at,
+        isRead: readIds.has(row.id),
+      }));
+    },
+  });
+}
+
+export function useMarkChangelogRead() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ entryIds }: { entryIds: number[] }) => {
+      requireUserId(userId);
+      if (entryIds.length === 0) return;
+      const { error } = await supabase
+        .from("changelog_reads")
+        .upsert(entryIds.map((entry_id) => ({ user_id: userId, entry_id })), { onConflict: "user_id,entry_id", ignoreDuplicates: true });
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["changelog", userId] }),
+  });
+}
+
+export function useCreateChangelogEntry() {
+  const qc = useQueryClient();
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useMutation({
+    mutationFn: async ({ data }: { data: { version: string; title: string; description: string; audience: "all" | "admin" } }) => {
+      const { error } = await supabase.from("changelog_entries").insert({
+        version: data.version || null,
+        title: data.title,
+        description: data.description,
+        audience: data.audience,
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["changelog", userId] }),
+  });
+}
+
 // ---------- Query key helpers (parity with previous API client) ----------
 
 export const getGetProfileQueryKey = (userId?: string) => ["profile", userId];
