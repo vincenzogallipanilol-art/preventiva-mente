@@ -1,18 +1,18 @@
-import { Component, type ErrorInfo, type FormEvent, type ReactNode, useMemo, useState } from "react";
+import { Component, type ErrorInfo, type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { Link, Route, Router as WouterRouter, Switch, useLocation, useParams } from "wouter";
 import {
-  Archive, ArrowLeft, ArrowUpRight, CalendarDays, Check, ChevronRight,
+  Archive, ArrowLeft, ArrowUpRight, Bell, CalendarDays, Check, ChevronRight,
   CircleAlert, CircleHelp, Copy, CreditCard, FilePlus2, Filter,
-  LayoutDashboard, LogOut, Menu, Pencil, Plus, Printer, ReceiptText, Search,
+  LayoutDashboard, LogOut, Megaphone, Menu, Pencil, Plus, Printer, ReceiptText, RefreshCw, Search,
   Settings2, ShieldCheck, Sparkles, Trash2, Users, X, Zap,
 } from "lucide-react";
 import {
   getGetDashboardSummaryQueryKey, getGetEntitlementsQueryKey, getGetProfileQueryKey,
   getGetQuoteQueryKey, getListClientsQueryKey, getListQuotesQueryKey,
-  useClaimReward, useCreateClient, useCreateQuote, useDeleteClient, useDeleteQuote,
+  useClaimReward, useCreateChangelogEntry, useCreateClient, useCreateQuote, useDeleteClient, useDeleteQuote,
   useDuplicateQuote, useGetDashboardSummary, useGetEntitlements, useGetProfile,
-  useGetQuote, useListClients, useListQuotes, useUpdateClient, useUpdateProfile,
+  useGetQuote, useIsAdmin, useListChangelog, useListClients, useListQuotes, useMarkChangelogRead, useUpdateClient, useUpdateProfile,
   useUpdateQuote,
   type BusinessProfile, type Client, type ClientInput, type Quote, type QuoteInput, type QuoteItemInput,
 } from "@/api";
@@ -109,6 +109,106 @@ function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; t
   </div>;
 }
 
+function timeAgo(value: string) {
+  const diff = Date.now() - new Date(value).getTime();
+  const days = Math.floor(diff / 86400000);
+  if (days <= 0) return "oggi";
+  if (days === 1) return "ieri";
+  if (days < 30) return `${days} giorni fa`;
+  const months = Math.floor(days / 30);
+  return months === 1 ? "1 mese fa" : `${months} mesi fa`;
+}
+
+function NotificationBell() {
+  const [open, setOpen] = useState(false);
+  const [composerOpen, setComposerOpen] = useState(false);
+  const { data: entries } = useListChangelog();
+  const { data: isAdmin } = useIsAdmin();
+  const markRead = useMarkChangelogRead();
+  const createEntry = useCreateChangelogEntry();
+  const panelRef = useRef<HTMLDivElement>(null);
+  const list = entries ?? [];
+  const unread = list.filter((entry) => !entry.isRead);
+
+  useEffect(() => {
+    if (!open) return;
+    const onClick = (event: MouseEvent) => { if (panelRef.current && !panelRef.current.contains(event.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", onClick);
+    return () => document.removeEventListener("mousedown", onClick);
+  }, [open]);
+
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && unread.length > 0) markRead.mutate({ entryIds: unread.map((e) => e.id) });
+  };
+
+  const submitEntry = (event: FormEvent) => {
+    event.preventDefault();
+    const form = event.currentTarget as HTMLFormElement;
+    const data = new FormData(form);
+    const title = String(data.get("title") ?? "").trim();
+    const description = String(data.get("description") ?? "").trim();
+    if (!title) return;
+    createEntry.mutate(
+      { data: { version: String(data.get("version") ?? "").trim(), title, description, audience: data.get("audience") === "admin" ? "admin" : "all" } },
+      { onSuccess: () => { form.reset(); setComposerOpen(false); } },
+    );
+  };
+
+  return <div className="relative" ref={panelRef}>
+    <button onClick={toggle} title="Notifiche" className="relative rounded-lg p-2.5 text-muted-foreground transition hover:bg-muted hover:text-foreground">
+      <Bell className="h-[18px] w-[18px]" />
+      {unread.length > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-destructive-foreground">{unread.length}</span>}
+    </button>
+    {open && <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-[340px] max-w-[88vw] overflow-hidden rounded-xl border border-border bg-card shadow-lift">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <p className="font-display text-sm font-extrabold">Aggiornamenti</p>
+        {isAdmin && <button onClick={() => setComposerOpen((v) => !v)} className="text-[11px] font-bold text-accent hover:underline">{composerOpen ? "Annulla" : "+ Nuovo"}</button>}
+      </div>
+      {composerOpen && <form onSubmit={submitEntry} className="space-y-2 border-b border-border bg-muted/40 p-3">
+        <input name="version" placeholder="Versione (es. 1.3.0)" className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs outline-none focus:border-secondary" />
+        <input name="title" required placeholder="Titolo novità" className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs outline-none focus:border-secondary" />
+        <textarea name="description" rows={2} placeholder="Descrizione breve" className="w-full resize-y rounded-md border border-input bg-background px-2.5 py-2 text-xs outline-none focus:border-secondary" />
+        <label className="flex items-center gap-2 text-[11px] text-muted-foreground"><input type="checkbox" name="audience" value="admin" className="h-3.5 w-3.5" /> Solo per account admin (non notificare agli utenti)</label>
+        <button type="submit" disabled={createEntry.isPending} className="h-9 w-full rounded-md bg-primary text-xs font-bold text-primary-foreground">{createEntry.isPending ? "Pubblicazione..." : "Pubblica aggiornamento"}</button>
+      </form>}
+      <div className="max-h-[360px] overflow-y-auto">
+        {list.length === 0 ? <div className="px-4 py-8 text-center text-xs text-muted-foreground">Nessun aggiornamento per ora.</div> : list.map((entry) => <div key={entry.id} className={`border-b border-border/70 px-4 py-3 ${entry.isRead ? "" : "bg-accent/5"}`}>
+          <div className="flex items-start gap-2.5"><span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-muted text-accent"><Megaphone className="h-3.5 w-3.5" /></span>
+            <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><p className="truncate text-xs font-bold">{entry.title}</p>{entry.version && <span className="shrink-0 font-mono text-[10px] text-muted-foreground">v{entry.version}</span>}</div>
+              {entry.description && <p className="mt-1 text-[11px] leading-5 text-muted-foreground">{entry.description}</p>}
+              <p className="mt-1.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">{timeAgo(entry.publishedAt)}</p>
+            </div>
+          </div>
+        </div>)}
+      </div>
+    </div>}
+  </div>;
+}
+
+function AppUpdateBanner() {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    const currentSha = import.meta.env.VITE_BUILD_SHA as string | undefined;
+    if (!currentSha) return;
+    const check = () => {
+      fetch(`${import.meta.env.BASE_URL}version.json?t=${Date.now()}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => { if (data?.sha && data.sha !== currentSha) setAvailable(true); })
+        .catch(() => {});
+    };
+    check();
+    const interval = setInterval(check, 4 * 60 * 1000);
+    const onFocus = () => check();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => { clearInterval(interval); window.removeEventListener("focus", onFocus); document.removeEventListener("visibilitychange", onFocus); };
+  }, []);
+  if (!available) return null;
+  return <div className="no-print fixed inset-x-0 bottom-0 z-[60] flex justify-center px-4 pb-4"><div className="flex items-center gap-3 rounded-xl bg-primary px-4 py-3 text-primary-foreground shadow-lift"><RefreshCw className="h-4 w-4 text-secondary" /><span className="text-xs font-semibold">È disponibile una nuova versione del gestionale.</span><button onClick={() => window.location.reload()} className="rounded-lg bg-secondary px-3 py-1.5 text-xs font-bold text-secondary-foreground">Aggiorna ora</button></div></div>;
+}
+
 function Shell({ children }: { children: ReactNode }) {
   const [location] = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -129,7 +229,7 @@ function Shell({ children }: { children: ReactNode }) {
       <div className="mt-5 flex items-center gap-3 border-t border-sidebar-border pt-4"><div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary font-display text-xs font-extrabold text-primary">{initials(profile?.ownerName || profile?.businessName)}</div><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold">{profile?.ownerName || "Il tuo profilo"}</p><p className="truncate text-[11px] text-sidebar-foreground/45">{profile?.businessName || "La tua attività"}</p></div><button onClick={() => supabase.auth.signOut()} title="Esci" className="rounded p-1.5 text-sidebar-foreground/50 hover:bg-sidebar-accent hover:text-sidebar-foreground"><LogOut className="h-4 w-4" /></button></div>
     </aside>
     {mobileOpen && <button aria-label="Chiudi menu" onClick={() => setMobileOpen(false)} className="fixed inset-0 z-40 bg-primary/35 md:hidden" />}
-    <main className="min-w-0 flex-1"><header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-border/70 bg-background/90 px-5 backdrop-blur md:px-10"><button onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted md:hidden"><Menu className="h-5 w-5" /></button><div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span className="h-1.5 w-1.5 rounded-full bg-accent" /> Tutto sotto controllo</div><div className="ml-auto flex items-center gap-2"><Link href="/quotes/new" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-paper transition hover:opacity-90"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Nuovo preventivo</span></Link></div></header><div className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-10">{children}</div></main>
+    <main className="min-w-0 flex-1"><header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-border/70 bg-background/90 px-5 backdrop-blur md:px-10"><button onClick={() => setMobileOpen(true)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted md:hidden"><Menu className="h-5 w-5" /></button><div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span className="h-1.5 w-1.5 rounded-full bg-accent" /> Tutto sotto controllo</div><div className="ml-auto flex items-center gap-2"><NotificationBell /><Link href="/quotes/new" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-paper transition hover:opacity-90"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Nuovo preventivo</span></Link></div></header><div className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-10">{children}</div></main>
   </div>;
 }
 
@@ -283,7 +383,7 @@ function Gate() {
   const { session, loading } = useAuth();
   if (loading) return <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">Caricamento...</div>;
   if (!session) return <LoginScreen />;
-  return <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}><AppRouter /></WouterRouter>;
+  return <><WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}><AppRouter /></WouterRouter><AppUpdateBanner /></>;
 }
 
 function App() {
