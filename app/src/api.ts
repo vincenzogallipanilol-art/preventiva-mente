@@ -66,6 +66,7 @@ export type Quote = {
   status: QuoteStatus;
   subtotal: number;
   discount: number;
+  globalDiscount: number;
   taxableAmount: number;
   vat: number;
   total: number;
@@ -83,6 +84,7 @@ export type QuoteInput = {
   status: QuoteStatus;
   notes: string;
   terms: string;
+  globalDiscount?: number;
   items: QuoteItemInput[];
 };
 
@@ -164,6 +166,7 @@ function quoteFromRow(row: any): Quote {
     status: row.status,
     subtotal: Number(row.subtotal),
     discount: Number(row.discount),
+    globalDiscount: Number(row.global_discount ?? 0),
     taxableAmount: Number(row.taxable_amount),
     vat: Number(row.vat),
     total: Number(row.total),
@@ -398,7 +401,7 @@ export function useGetDashboardSummary() {
 }
 
 async function insertQuote(userId: string, data: QuoteInput) {
-  const calculated = calculateQuote(data.items);
+  const calculated = calculateQuote(data.items, data.globalDiscount ?? 0);
   const { data: created, error } = await supabase
     .from("quotes")
     .insert({
@@ -410,6 +413,7 @@ async function insertQuote(userId: string, data: QuoteInput) {
       status: data.status,
       subtotal: calculated.subtotal,
       discount: calculated.discount,
+      global_discount: calculated.globalDiscount,
       taxable_amount: calculated.taxableAmount,
       vat: calculated.vat,
       total: calculated.total,
@@ -462,7 +466,7 @@ export function useUpdateQuote() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: QuoteInput }) => {
-      const calculated = calculateQuote(data.items);
+      const calculated = calculateQuote(data.items, data.globalDiscount ?? 0);
       const { error } = await supabase
         .from("quotes")
         .update({
@@ -472,6 +476,7 @@ export function useUpdateQuote() {
           status: data.status,
           subtotal: calculated.subtotal,
           discount: calculated.discount,
+          global_discount: calculated.globalDiscount,
           taxable_amount: calculated.taxableAmount,
           vat: calculated.vat,
           total: calculated.total,
@@ -540,6 +545,7 @@ export function useDuplicateQuote() {
         status: "draft",
         notes: sourceQuote.notes,
         terms: sourceQuote.terms,
+        globalDiscount: sourceQuote.globalDiscount,
         items: sourceQuote.items.map((item) => ({
           description: item.description,
           quantity: item.quantity,
