@@ -1,0 +1,654 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { supabase } from "./supabaseClient";
+import { calculateQuote, type QuoteItemInput } from "./quoteMath";
+import { useAuth } from "./auth";
+
+export type { QuoteItemInput };
+
+export type BusinessProfile = {
+  id: number;
+  businessName: string;
+  ownerName: string;
+  vatNumber: string;
+  taxCode: string;
+  address: string;
+  city: string;
+  postalCode: string;
+  province: string;
+  phone: string;
+  email: string;
+  website: string;
+  logoUrl: string | null;
+  defaultVat: number;
+  defaultPaymentTerms: string;
+  defaultNotes: string;
+  primaryColor: string;
+};
+
+export type Client = {
+  id: number;
+  name: string;
+  companyName: string;
+  vatNumber: string;
+  taxCode: string;
+  address: string;
+  city: string;
+  postalCode: string;
+  province: string;
+  email: string;
+  phone: string;
+  notes: string;
+  quoteCount: number;
+};
+
+export type ClientInput = Omit<Client, "id" | "quoteCount">;
+
+export type QuoteStatus = "draft" | "sent" | "accepted" | "rejected" | "expired";
+
+export type QuoteItem = {
+  id: number;
+  description: string;
+  quantity: number;
+  unit: string;
+  unitPrice: number;
+  discount: number;
+  vatRate: number;
+  total: number;
+  sortOrder: number;
+};
+
+export type Quote = {
+  id: number;
+  clientId: number;
+  quoteNumber: string;
+  date: string;
+  validUntil: string;
+  status: QuoteStatus;
+  subtotal: number;
+  discount: number;
+  taxableAmount: number;
+  vat: number;
+  total: number;
+  notes: string;
+  terms: string;
+  createdAt: string;
+  clientName: string;
+  items: QuoteItem[];
+};
+
+export type QuoteInput = {
+  clientId: number;
+  date: string;
+  validUntil: string;
+  status: QuoteStatus;
+  notes: string;
+  terms: string;
+  items: QuoteItemInput[];
+};
+
+export type Entitlement = {
+  plan: string;
+  effectivePlan: string;
+  isPremium: boolean;
+  temporaryExpiresAt: string | null;
+  rewardsUsedToday: number;
+  rewardsLimit: number;
+  adMode: string;
+};
+
+const REWARD_LIMIT = 3;
+const REWARD_DURATION_SECONDS = 900;
+
+function profileFromRow(row: any): BusinessProfile {
+  return {
+    id: row.id,
+    businessName: row.business_name,
+    ownerName: row.owner_name,
+    vatNumber: row.vat_number,
+    taxCode: row.tax_code,
+    address: row.address,
+    city: row.city,
+    postalCode: row.postal_code,
+    province: row.province,
+    phone: row.phone,
+    email: row.email,
+    website: row.website,
+    logoUrl: row.logo_url,
+    defaultVat: Number(row.default_vat),
+    defaultPaymentTerms: row.default_payment_terms,
+    defaultNotes: row.default_notes,
+    primaryColor: row.primary_color,
+  };
+}
+
+function clientFromRow(row: any): Client {
+  return {
+    id: row.id,
+    name: row.name,
+    companyName: row.company_name,
+    vatNumber: row.vat_number,
+    taxCode: row.tax_code,
+    address: row.address,
+    city: row.city,
+    postalCode: row.postal_code,
+    province: row.province,
+    email: row.email,
+    phone: row.phone,
+    notes: row.notes,
+    quoteCount: row.quoteCount ?? 0,
+  };
+}
+
+function itemFromRow(row: any): QuoteItem {
+  return {
+    id: row.id,
+    description: row.description,
+    quantity: Number(row.quantity),
+    unit: row.unit,
+    unitPrice: Number(row.unit_price),
+    discount: Number(row.discount),
+    vatRate: Number(row.vat_rate),
+    total: Number(row.total),
+    sortOrder: row.sort_order,
+  };
+}
+
+function quoteFromRow(row: any): Quote {
+  const client = row.clients;
+  return {
+    id: row.id,
+    clientId: row.client_id,
+    quoteNumber: row.quote_number,
+    date: row.date,
+    validUntil: row.valid_until,
+    status: row.status,
+    subtotal: Number(row.subtotal),
+    discount: Number(row.discount),
+    taxableAmount: Number(row.taxable_amount),
+    vat: Number(row.vat),
+    total: Number(row.total),
+    notes: row.notes,
+    terms: row.terms,
+    createdAt: row.created_at,
+    clientName: client?.company_name || client?.name || "Cliente",
+    items: (row.quote_items ?? [])
+      .slice()
+      .sort((a: any, b: any) => a.sort_order - b.sort_order)
+      .map(itemFromRow),
+  };
+}
+
+function requireUserId(userId: string | undefined): string {
+  if (!userId) throw new Error("Utente non autenticato");
+  return userId;
+}
+
+// ---------- Profile ----------
+
+export function useGetProfile() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["profile", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("business_profiles").select("*").eq("user_id", userId).limit(1).maybeSingle();
+      if (error) throw error;
+      return data ? profileFromRow(data) : null;
+    },
+  });
+}
+
+export function useUpdateProfile() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: Partial<BusinessProfile> }) => {
+      requireUserId(userId);
+      const payload: Record<string, unknown> = {};
+      if (data.businessName !== undefined) payload.business_name = data.businessName;
+      if (data.ownerName !== undefined) payload.owner_name = data.ownerName;
+      if (data.vatNumber !== undefined) payload.vat_number = data.vatNumber;
+      if (data.taxCode !== undefined) payload.tax_code = data.taxCode;
+      if (data.address !== undefined) payload.address = data.address;
+      if (data.city !== undefined) payload.city = data.city;
+      if (data.postalCode !== undefined) payload.postal_code = data.postalCode;
+      if (data.province !== undefined) payload.province = data.province;
+      if (data.phone !== undefined) payload.phone = data.phone;
+      if (data.email !== undefined) payload.email = data.email;
+      if (data.website !== undefined) payload.website = data.website;
+      if (data.logoUrl !== undefined) payload.logo_url = data.logoUrl;
+      if (data.defaultVat !== undefined) payload.default_vat = data.defaultVat;
+      if (data.defaultPaymentTerms !== undefined) payload.default_payment_terms = data.defaultPaymentTerms;
+      if (data.defaultNotes !== undefined) payload.default_notes = data.defaultNotes;
+      if (data.primaryColor !== undefined) payload.primary_color = data.primaryColor;
+      const { data: updated, error } = await supabase
+        .from("business_profiles")
+        .update(payload)
+        .eq("user_id", userId)
+        .select("*")
+        .single();
+      if (error) throw error;
+      return profileFromRow(updated);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["profile", userId] }),
+  });
+}
+
+// ---------- Clients ----------
+
+async function fetchClients(userId: string, search?: string) {
+  let query = supabase.from("clients").select("*").eq("user_id", userId).order("company_name", { ascending: true });
+  if (search) query = query.ilike("company_name", `%${search}%`);
+  const { data: rows, error } = await query;
+  if (error) throw error;
+  const { data: quoteRows, error: qError } = await supabase.from("quotes").select("client_id").eq("user_id", userId);
+  if (qError) throw qError;
+  const counts = new Map<number, number>();
+  for (const row of quoteRows ?? []) counts.set(row.client_id, (counts.get(row.client_id) ?? 0) + 1);
+  return (rows ?? []).map((row) => clientFromRow({ ...row, quoteCount: counts.get(row.id) ?? 0 }));
+}
+
+export function useListClients(params?: { search?: string }) {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["clients", userId, params?.search ?? ""],
+    enabled: !!userId,
+    queryFn: () => fetchClients(userId as string, params?.search),
+  });
+}
+
+export function useCreateClient() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: ClientInput }) => {
+      requireUserId(userId);
+      const { data: created, error } = await supabase
+        .from("clients")
+        .insert({
+          user_id: userId,
+          name: data.name,
+          company_name: data.companyName,
+          vat_number: data.vatNumber,
+          tax_code: data.taxCode,
+          address: data.address,
+          city: data.city,
+          postal_code: data.postalCode,
+          province: data.province,
+          email: data.email,
+          phone: data.phone,
+          notes: data.notes,
+        })
+        .select("*")
+        .single();
+      if (error) throw error;
+      return clientFromRow({ ...created, quoteCount: 0 });
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["clients", userId] }),
+  });
+}
+
+export function useUpdateClient() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: ClientInput }) => {
+      const { data: updated, error } = await supabase
+        .from("clients")
+        .update({
+          name: data.name,
+          company_name: data.companyName,
+          vat_number: data.vatNumber,
+          tax_code: data.taxCode,
+          address: data.address,
+          city: data.city,
+          postal_code: data.postalCode,
+          province: data.province,
+          email: data.email,
+          phone: data.phone,
+          notes: data.notes,
+        })
+        .eq("id", id)
+        .eq("user_id", userId)
+        .select("*")
+        .single();
+      if (error) throw error;
+      return clientFromRow(updated);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["clients", userId] }),
+  });
+}
+
+export function useDeleteClient() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: number }) => {
+      const { error } = await supabase.from("clients").delete().eq("id", id).eq("user_id", userId);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["clients", userId] }),
+  });
+}
+
+// ---------- Quotes ----------
+
+const QUOTE_SELECT = "*, clients(name, company_name), quote_items(*)";
+
+async function fetchQuotes(userId: string, search?: string, status?: string) {
+  let query = supabase.from("quotes").select(QUOTE_SELECT).eq("user_id", userId).order("created_at", { ascending: false });
+  if (status) query = query.eq("status", status);
+  const { data, error } = await query;
+  if (error) throw error;
+  let quotes = (data ?? []).map(quoteFromRow);
+  if (search) {
+    const needle = search.toLowerCase();
+    quotes = quotes.filter((q) => q.quoteNumber.toLowerCase().includes(needle) || q.clientName.toLowerCase().includes(needle));
+  }
+  return quotes;
+}
+
+export function useListQuotes(params?: { search?: string; status?: QuoteStatus }) {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["quotes", userId, params?.search ?? "", params?.status ?? ""],
+    enabled: !!userId,
+    queryFn: () => fetchQuotes(userId as string, params?.search, params?.status),
+  });
+}
+
+export function useGetQuote(id: number) {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["quote", userId, id],
+    enabled: !!userId && !!id,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("quotes").select(QUOTE_SELECT).eq("id", id).eq("user_id", userId).single();
+      if (error) throw error;
+      return quoteFromRow(data);
+    },
+  });
+}
+
+export function useGetDashboardSummary() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["dashboard", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const [quotes, clients] = await Promise.all([fetchQuotes(userId as string), fetchClients(userId as string)]);
+      return {
+        totalQuotes: quotes.length,
+        pendingQuotes: quotes.filter((q) => q.status === "draft" || q.status === "sent").length,
+        totalClients: clients.length,
+        totalValue: quotes.reduce((sum, q) => sum + q.total, 0),
+        recentQuotes: quotes.slice(0, 4),
+      };
+    },
+  });
+}
+
+async function insertQuote(userId: string, data: QuoteInput) {
+  const calculated = calculateQuote(data.items);
+  const { data: created, error } = await supabase
+    .from("quotes")
+    .insert({
+      user_id: userId,
+      client_id: data.clientId,
+      quote_number: `TMP-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      date: data.date,
+      valid_until: data.validUntil,
+      status: data.status,
+      subtotal: calculated.subtotal,
+      discount: calculated.discount,
+      taxable_amount: calculated.taxableAmount,
+      vat: calculated.vat,
+      total: calculated.total,
+      notes: data.notes,
+      terms: data.terms,
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+  const quoteNumber = `PREV-${data.date.slice(0, 4)}-${String(created.id).padStart(4, "0")}`;
+  await supabase.from("quotes").update({ quote_number: quoteNumber }).eq("id", created.id);
+  await supabase.from("quote_items").insert(
+    calculated.items.map((item, index) => ({
+      quote_id: created.id,
+      description: item.description,
+      quantity: item.quantity,
+      unit: item.unit,
+      unit_price: item.unitPrice,
+      discount: item.discount,
+      vat_rate: item.vatRate,
+      total: item.total,
+      sort_order: index,
+    })),
+  );
+  return created.id as number;
+}
+
+export function useCreateQuote() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: QuoteInput }) => {
+      requireUserId(userId);
+      const id = await insertQuote(userId as string, data);
+      const { data: row, error } = await supabase.from("quotes").select(QUOTE_SELECT).eq("id", id).single();
+      if (error) throw error;
+      return quoteFromRow(row);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["quotes", userId] });
+      qc.invalidateQueries({ queryKey: ["dashboard", userId] });
+    },
+  });
+}
+
+export function useUpdateQuote() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: QuoteInput }) => {
+      const calculated = calculateQuote(data.items);
+      const { error } = await supabase
+        .from("quotes")
+        .update({
+          client_id: data.clientId,
+          date: data.date,
+          valid_until: data.validUntil,
+          status: data.status,
+          subtotal: calculated.subtotal,
+          discount: calculated.discount,
+          taxable_amount: calculated.taxableAmount,
+          vat: calculated.vat,
+          total: calculated.total,
+          notes: data.notes,
+          terms: data.terms,
+        })
+        .eq("id", id)
+        .eq("user_id", userId);
+      if (error) throw error;
+      await supabase.from("quote_items").delete().eq("quote_id", id);
+      await supabase.from("quote_items").insert(
+        calculated.items.map((item, index) => ({
+          quote_id: id,
+          description: item.description,
+          quantity: item.quantity,
+          unit: item.unit,
+          unit_price: item.unitPrice,
+          discount: item.discount,
+          vat_rate: item.vatRate,
+          total: item.total,
+          sort_order: index,
+        })),
+      );
+      const { data: row, error: readError } = await supabase.from("quotes").select(QUOTE_SELECT).eq("id", id).single();
+      if (readError) throw readError;
+      return quoteFromRow(row);
+    },
+    onSuccess: (quote) => {
+      qc.invalidateQueries({ queryKey: ["quotes", userId] });
+      qc.invalidateQueries({ queryKey: ["dashboard", userId] });
+      qc.setQueryData(["quote", userId, quote.id], quote);
+    },
+  });
+}
+
+export function useDeleteQuote() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: number }) => {
+      await supabase.from("quote_items").delete().eq("quote_id", id);
+      const { error } = await supabase.from("quotes").delete().eq("id", id).eq("user_id", userId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["quotes", userId] });
+      qc.invalidateQueries({ queryKey: ["dashboard", userId] });
+    },
+  });
+}
+
+export function useDuplicateQuote() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: number }) => {
+      const { data: source, error } = await supabase.from("quotes").select(QUOTE_SELECT).eq("id", id).single();
+      if (error) throw error;
+      const sourceQuote = quoteFromRow(source);
+      const newId = await insertQuote(userId as string, {
+        clientId: sourceQuote.clientId,
+        date: sourceQuote.date,
+        validUntil: sourceQuote.validUntil,
+        status: "draft",
+        notes: sourceQuote.notes,
+        terms: sourceQuote.terms,
+        items: sourceQuote.items.map((item) => ({
+          description: item.description,
+          quantity: item.quantity,
+          unit: item.unit,
+          unitPrice: item.unitPrice,
+          discount: item.discount,
+          vatRate: item.vatRate,
+        })),
+      });
+      const { data: row, error: readError } = await supabase.from("quotes").select(QUOTE_SELECT).eq("id", newId).single();
+      if (readError) throw readError;
+      return quoteFromRow(row);
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["quotes", userId] });
+      qc.invalidateQueries({ queryKey: ["dashboard", userId] });
+    },
+  });
+}
+
+// ---------- Entitlements (free trial / premium) ----------
+
+function romeDateKey(date: Date) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(date);
+}
+
+async function fetchEntitlement(userId: string): Promise<Entitlement> {
+  const now = new Date();
+  const { data: sessions, error } = await supabase
+    .from("temporary_premium_sessions")
+    .select("expires_at")
+    .eq("user_id", userId)
+    .order("expires_at", { ascending: false })
+    .limit(1);
+  if (error) throw error;
+  const latestExpiry = sessions?.[0]?.expires_at ? new Date(sessions[0].expires_at) : null;
+  const expiresAt = latestExpiry && latestExpiry > now ? latestExpiry : null;
+  const rewardDate = romeDateKey(now);
+  const { data: events, error: eventsError } = await supabase
+    .from("ad_reward_events")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("reward_date", rewardDate);
+  if (eventsError) throw eventsError;
+  const isTemporaryPremium = Boolean(expiresAt);
+  return {
+    plan: isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
+    effectivePlan: isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
+    isPremium: isTemporaryPremium,
+    temporaryExpiresAt: expiresAt?.toISOString() ?? null,
+    rewardsUsedToday: events?.length ?? 0,
+    rewardsLimit: REWARD_LIMIT,
+    adMode: "TEST",
+  };
+}
+
+export function useGetEntitlements() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["entitlements", userId],
+    enabled: !!userId,
+    queryFn: () => fetchEntitlement(userId as string),
+  });
+}
+
+export function useClaimReward() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: { providerRewardId: string; completed: boolean } }) => {
+      requireUserId(userId);
+      if (!data.completed) throw new Error("La pubblicità non risulta completata");
+      const current = await fetchEntitlement(userId as string);
+      if (current.rewardsUsedToday >= REWARD_LIMIT) throw new Error("DAILY_LIMIT");
+      const now = new Date();
+      await supabase.from("ad_reward_events").insert({
+        user_id: userId,
+        provider: "test",
+        provider_reward_id: data.providerRewardId,
+        reward_date: romeDateKey(now),
+        duration_seconds: REWARD_DURATION_SECONDS,
+      });
+      const { data: existing } = await supabase
+        .from("temporary_premium_sessions")
+        .select("expires_at")
+        .eq("user_id", userId)
+        .order("expires_at", { ascending: false })
+        .limit(1);
+      const base = existing?.[0]?.expires_at && new Date(existing[0].expires_at) > now ? new Date(existing[0].expires_at) : now;
+      const expiresAt = new Date(base.getTime() + REWARD_DURATION_SECONDS * 1000);
+      await supabase.from("temporary_premium_sessions").insert({
+        user_id: userId,
+        started_at: now.toISOString(),
+        expires_at: expiresAt.toISOString(),
+        source: "test_rewarded_ad",
+      });
+      return fetchEntitlement(userId as string);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["entitlements", userId] }),
+  });
+}
+
+// ---------- Query key helpers (parity with previous API client) ----------
+
+export const getGetProfileQueryKey = (userId?: string) => ["profile", userId];
+export const getGetDashboardSummaryQueryKey = (userId?: string) => ["dashboard", userId];
+export const getListClientsQueryKey = (userId?: string) => ["clients", userId];
+export const getListQuotesQueryKey = (userId?: string) => ["quotes", userId];
+export const getGetQuoteQueryKey = (userId?: string, id?: number) => ["quote", userId, id];
+export const getGetEntitlementsQueryKey = (userId?: string) => ["entitlements", userId];
