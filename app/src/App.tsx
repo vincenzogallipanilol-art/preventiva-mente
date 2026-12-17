@@ -2,7 +2,7 @@ import { type ReactNode, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, Route, Router as WouterRouter, Switch, useLocation } from "wouter";
 import {
-  ArrowUpRight, BookOpen, ChevronRight, LayoutDashboard, LogOut, Menu, Plus, ReceiptText, Settings2, Sparkles, Users, X,
+  ArrowUpRight, BookOpen, CalendarDays, ChevronRight, LayoutDashboard, LogOut, Menu, Plus, ReceiptText, Settings2, Sparkles, Users, X,
 } from "lucide-react";
 import { useGetProfile } from "@/api";
 import { AuthProvider, LoginScreen, useAuth } from "@/auth";
@@ -12,6 +12,7 @@ import Dashboard from "@/pages/Dashboard";
 import { NewQuotePage, QuoteDetailPage, QuotesPage } from "@/pages/Quotes";
 import ClientsPage from "@/pages/Clients";
 import PriceListPage from "@/pages/PriceList";
+import AgendaPage from "@/pages/Agenda";
 import SettingsPage from "@/pages/Settings";
 import { AppUpdateBanner } from "@/ui";
 
@@ -26,6 +27,7 @@ function Shell({ children }: { children: ReactNode }) {
     { href: "/quotes", label: "Preventivi", icon: ReceiptText },
     { href: "/clients", label: "Clienti", icon: Users },
     { href: "/pricelist", label: "Listino", icon: BookOpen },
+    { href: "/agenda", label: "Agenda", icon: CalendarDays },
   ];
   return <div className="app-shell paper-grain flex min-h-screen">
     <aside className={`fixed inset-y-0 left-0 z-50 flex w-[250px] flex-col bg-sidebar px-4 py-5 text-sidebar-foreground transition-transform duration-300 md:sticky md:top-0 md:flex ${mobileOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"}`}>
@@ -44,7 +46,7 @@ function Shell({ children }: { children: ReactNode }) {
 
 function AppRouter() {
   const [location] = useLocation();
-  return <ErrorBoundary resetKey={location}><Shell><Switch><Route path="/" component={Dashboard} /><Route path="/quotes" component={QuotesPage} /><Route path="/quotes/new" component={NewQuotePage} /><Route path="/quotes/:id" component={QuoteDetailPage} /><Route path="/clients" component={ClientsPage} /><Route path="/pricelist" component={PriceListPage} /><Route path="/settings" component={SettingsPage} /></Switch></Shell></ErrorBoundary>;
+  return <ErrorBoundary resetKey={location}><Shell><Switch><Route path="/" component={Dashboard} /><Route path="/quotes" component={QuotesPage} /><Route path="/quotes/new" component={NewQuotePage} /><Route path="/quotes/:id" component={QuoteDetailPage} /><Route path="/clients" component={ClientsPage} /><Route path="/pricelist" component={PriceListPage} /><Route path="/agenda" component={AgendaPage} /><Route path="/settings" component={SettingsPage} /></Switch></Shell></ErrorBoundary>;
 }
 
 function Gate() {

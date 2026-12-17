@@ -743,6 +743,116 @@ export function useDeletePriceItem() {
   });
 }
 
+// ---------- Agenda / appuntamenti ----------
+
+export type AppointmentStatus = "scheduled" | "done" | "cancelled";
+
+export type Appointment = {
+  id: number;
+  clientId: number | null;
+  clientName: string | null;
+  title: string;
+  notes: string;
+  location: string;
+  startsAt: string;
+  endsAt: string | null;
+  status: AppointmentStatus;
+};
+
+export type AppointmentInput = {
+  clientId: number | null;
+  title: string;
+  notes: string;
+  location: string;
+  startsAt: string;
+  endsAt: string | null;
+  status: AppointmentStatus;
+};
+
+function appointmentFromRow(row: any): Appointment {
+  const client = row.clients;
+  return {
+    id: row.id,
+    clientId: row.client_id,
+    clientName: client ? (client.company_name || client.name) : null,
+    title: row.title,
+    notes: row.notes,
+    location: row.location,
+    startsAt: row.starts_at,
+    endsAt: row.ends_at,
+    status: row.status,
+  };
+}
+
+const APPOINTMENT_SELECT = "*, clients(name, company_name)";
+
+export function useListAppointments(range?: { from: string; to: string }) {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["appointments", userId, range?.from ?? "", range?.to ?? ""],
+    enabled: !!userId,
+    queryFn: async () => {
+      let query = supabase.from("appointments").select(APPOINTMENT_SELECT).eq("user_id", userId).order("starts_at", { ascending: true });
+      if (range) query = query.gte("starts_at", range.from).lt("starts_at", range.to);
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data ?? []).map(appointmentFromRow);
+    },
+  });
+}
+
+export function useCreateAppointment() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: AppointmentInput }) => {
+      requireUserId(userId);
+      const { data: created, error } = await supabase
+        .from("appointments")
+        .insert({ user_id: userId, client_id: data.clientId, title: data.title, notes: data.notes, location: data.location, starts_at: data.startsAt, ends_at: data.endsAt, status: data.status })
+        .select(APPOINTMENT_SELECT)
+        .single();
+      if (error) throw error;
+      return appointmentFromRow(created);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["appointments", userId] }),
+  });
+}
+
+export function useUpdateAppointment() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: AppointmentInput }) => {
+      const { data: updated, error } = await supabase
+        .from("appointments")
+        .update({ client_id: data.clientId, title: data.title, notes: data.notes, location: data.location, starts_at: data.startsAt, ends_at: data.endsAt, status: data.status })
+        .eq("id", id).eq("user_id", userId)
+        .select(APPOINTMENT_SELECT)
+        .single();
+      if (error) throw error;
+      return appointmentFromRow(updated);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["appointments", userId] }),
+  });
+}
+
+export function useDeleteAppointment() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: number }) => {
+      const { error } = await supabase.from("appointments").delete().eq("id", id).eq("user_id", userId);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["appointments", userId] }),
+  });
+}
+
 // ---------- Account / ruolo ----------
 
 export function useIsAdmin() {
