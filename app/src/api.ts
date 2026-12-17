@@ -946,6 +946,189 @@ export function useCreateChangelogEntry() {
   });
 }
 
+// ---------- Admin: gestione utenti ----------
+
+export type AdminUser = {
+  id: string;
+  email: string;
+  role: string;
+  subscriptionStatus: string | null;
+  subscriptionExpiresAt: string | null;
+  createdAt: string;
+};
+
+function adminUserFromRow(row: any): AdminUser {
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    subscriptionStatus: row.subscription_status,
+    subscriptionExpiresAt: row.subscription_expires_at,
+    createdAt: row.created_at,
+  };
+}
+
+export function useListUsers() {
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useQuery({
+    queryKey: ["admin-users", userId],
+    enabled: !!userId,
+    queryFn: async () => {
+      const { data, error } = await supabase.from("profiles").select("*").order("created_at", { ascending: false });
+      if (error) throw error;
+      return (data ?? []).map(adminUserFromRow);
+    },
+  });
+}
+
+export function useUpdateUserRole() {
+  const qc = useQueryClient();
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useMutation({
+    mutationFn: async ({ id, role }: { id: string; role: string }) => {
+      const { error } = await supabase.from("profiles").update({ role }).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-users", userId] }),
+  });
+}
+
+export function useUpdateUserSubscription() {
+  const qc = useQueryClient();
+  const { session } = useAuth();
+  const userId = session?.user.id;
+  return useMutation({
+    mutationFn: async ({ id, subscriptionStatus, subscriptionExpiresAt }: { id: string; subscriptionStatus: string; subscriptionExpiresAt: string | null }) => {
+      const { error } = await supabase
+        .from("profiles")
+        .update({ subscription_status: subscriptionStatus, subscription_expires_at: subscriptionExpiresAt })
+        .eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-users", userId] }),
+  });
+}
+
+// ---------- Admin: parametri di configurazione ----------
+
+export type GlobalSettings = {
+  id: number;
+  primaryColor: string | null;
+  secondaryColor: string | null;
+  menuLabels: Record<string, string>;
+  menuOrder: string[];
+  menuVisibility: Record<string, boolean>;
+};
+
+function globalSettingsFromRow(row: any): GlobalSettings {
+  return {
+    id: row.id,
+    primaryColor: row.primary_color,
+    secondaryColor: row.secondary_color,
+    menuLabels: row.menu_labels ?? {},
+    menuOrder: row.menu_order ?? [],
+    menuVisibility: row.menu_visibility ?? {},
+  };
+}
+
+export function useGetGlobalSettings() {
+  return useQuery({
+    queryKey: ["global-settings"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("global_settings").select("*").limit(1).maybeSingle();
+      if (error) throw error;
+      return data ? globalSettingsFromRow(data) : null;
+    },
+  });
+}
+
+export function useUpdateGlobalSettings() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({
+      id,
+      data,
+    }: {
+      id: number;
+      data: Partial<{ primaryColor: string; secondaryColor: string; menuLabels: Record<string, string>; menuOrder: string[]; menuVisibility: Record<string, boolean> }>;
+    }) => {
+      const payload: Record<string, unknown> = {};
+      if (data.primaryColor !== undefined) payload.primary_color = data.primaryColor;
+      if (data.secondaryColor !== undefined) payload.secondary_color = data.secondaryColor;
+      if (data.menuLabels !== undefined) payload.menu_labels = data.menuLabels;
+      if (data.menuOrder !== undefined) payload.menu_order = data.menuOrder;
+      if (data.menuVisibility !== undefined) payload.menu_visibility = data.menuVisibility;
+      const { error } = await supabase.from("global_settings").update(payload).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["global-settings"] }),
+  });
+}
+
+// ---------- Admin: form personalizzati ----------
+
+export type FormFieldDef = { key: string; label: string; type: string; required: boolean };
+
+export type FormDefinition = {
+  id: number;
+  formKey: string;
+  label: string;
+  fields: FormFieldDef[];
+};
+
+function formDefinitionFromRow(row: any): FormDefinition {
+  return { id: row.id, formKey: row.form_key, label: row.label, fields: row.fields ?? [] };
+}
+
+export function useListFormDefinitions() {
+  return useQuery({
+    queryKey: ["form-definitions"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("form_definitions").select("*").order("id", { ascending: true });
+      if (error) throw error;
+      return (data ?? []).map(formDefinitionFromRow);
+    },
+  });
+}
+
+export function useCreateFormDefinition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ data }: { data: { formKey: string; label: string; fields: FormFieldDef[] } }) => {
+      const { error } = await supabase.from("form_definitions").insert({ form_key: data.formKey, label: data.label, fields: data.fields });
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["form-definitions"] }),
+  });
+}
+
+export function useUpdateFormDefinition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: number; data: { label?: string; fields?: FormFieldDef[] } }) => {
+      const payload: Record<string, unknown> = {};
+      if (data.label !== undefined) payload.label = data.label;
+      if (data.fields !== undefined) payload.fields = data.fields;
+      const { error } = await supabase.from("form_definitions").update(payload).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["form-definitions"] }),
+  });
+}
+
+export function useDeleteFormDefinition() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id }: { id: number }) => {
+      const { error } = await supabase.from("form_definitions").delete().eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["form-definitions"] }),
+  });
+}
+
 // ---------- Query key helpers (parity with previous API client) ----------
 
 export const getGetProfileQueryKey = (userId?: string) => ["profile", userId];
