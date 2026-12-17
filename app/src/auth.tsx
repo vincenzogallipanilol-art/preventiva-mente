@@ -40,8 +40,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function LoginScreen() {
+  const [mode, setMode] = useState<"login" | "signup">("login");
   const [email, setEmail] = useState("");
-  const [sent, setSent] = useState(false);
+  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -49,13 +50,12 @@ export function LoginScreen() {
     event.preventDefault();
     setPending(true);
     setError(null);
-    const { error: authError } = await supabase.auth.signInWithOtp({
-      email,
-      options: { emailRedirectTo: window.location.href },
-    });
+    const { error: authError } =
+      mode === "login"
+        ? await supabase.auth.signInWithPassword({ email, password })
+        : await supabase.auth.signUp({ email, password });
     setPending(false);
     if (authError) setError(authError.message);
-    else setSent(true);
   };
 
   return (
@@ -67,33 +67,49 @@ export function LoginScreen() {
             Preventiva<span className="text-accent">-Mente</span>
           </span>
         </div>
-        {sent ? (
-          <p className="text-sm leading-6 text-muted-foreground">
-            Controlla la tua email: ti abbiamo inviato un link di accesso per <strong>{email}</strong>.
-          </p>
-        ) : (
-          <form onSubmit={submit} className="space-y-4">
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">Email</span>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="nome@studio.it"
-                className="h-11 w-full rounded-lg border border-input bg-background px-3.5 text-sm outline-none focus:border-secondary focus:ring-2 focus:ring-secondary/25"
-              />
-            </label>
-            {error && <p className="text-xs text-destructive">{error}</p>}
-            <button
-              type="submit"
-              disabled={pending}
-              className="h-11 w-full rounded-lg bg-primary text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
-            >
-              {pending ? "Invio in corso..." : "Invia link di accesso"}
-            </button>
-          </form>
-        )}
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">Email</span>
+            <input
+              type="email"
+              required
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="nome@studio.it"
+              className="h-11 w-full rounded-lg border border-input bg-background px-3.5 text-sm outline-none focus:border-secondary focus:ring-2 focus:ring-secondary/25"
+            />
+          </label>
+          <label className="block">
+            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">Password</span>
+            <input
+              type="password"
+              required
+              minLength={6}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="h-11 w-full rounded-lg border border-input bg-background px-3.5 text-sm outline-none focus:border-secondary focus:ring-2 focus:ring-secondary/25"
+            />
+          </label>
+          {error && <p className="text-xs text-destructive">{error}</p>}
+          <button
+            type="submit"
+            disabled={pending}
+            className="h-11 w-full rounded-lg bg-primary text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+          >
+            {pending ? "Attendere..." : mode === "login" ? "Accedi" : "Crea account"}
+          </button>
+        </form>
+        <button
+          type="button"
+          onClick={() => {
+            setMode(mode === "login" ? "signup" : "login");
+            setError(null);
+          }}
+          className="mt-4 w-full text-center text-xs font-semibold text-muted-foreground underline underline-offset-2"
+        >
+          {mode === "login" ? "Non hai un account? Creane uno" : "Hai già un account? Accedi"}
+        </button>
       </div>
     </div>
   );
