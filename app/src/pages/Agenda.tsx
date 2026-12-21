@@ -55,12 +55,13 @@ function AppointmentForm({ initialDate, existing, onClose, onSaved }: { initialD
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!title || !date || !startTime) return;
+    if (!title.trim() || !date || !startTime) { pushToast("Inserisci titolo, data e ora di inizio.", "error"); return; }
+    if (endTime && endTime <= startTime) { pushToast("L'ora di fine deve essere dopo l'ora di inizio.", "error"); return; }
     const startsAt = new Date(`${date}T${startTime}:00`).toISOString();
     const endsAt = endTime ? new Date(`${date}T${endTime}:00`).toISOString() : null;
     const payload: AppointmentInput = { clientId: clientId ? Number(clientId) : null, title, notes, location, startsAt, endsAt, status };
-    if (existing) update.mutate({ id: existing.id, data: payload }, { onSuccess: () => { pushToast("Appuntamento aggiornato"); onSaved(); } });
-    else create.mutate({ data: payload }, { onSuccess: () => { pushToast("Appuntamento creato"); onSaved(); } });
+    if (existing) update.mutate({ id: existing.id, data: payload }, { onSuccess: () => { pushToast("Appuntamento aggiornato"); onSaved(); }, onError: () => pushToast("Salvataggio non riuscito, riprova.", "error") });
+    else create.mutate({ data: payload }, { onSuccess: () => { pushToast("Appuntamento creato"); onSaved(); }, onError: () => pushToast("Salvataggio non riuscito, riprova.", "error") });
   };
 
   return <section className="mb-7 rounded-xl border border-secondary/40 bg-secondary/10 p-5 shadow-paper md:p-6">

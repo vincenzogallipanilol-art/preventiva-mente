@@ -136,7 +136,7 @@ export function StatsPage() {
               <div key={c.name} className="flex items-center justify-between border-b border-border pb-3 last:border-0 last:pb-0">
                 <div>
                   <p className="text-sm font-semibold">{c.name}</p>
-                  <p className="text-xs text-muted-foreground">{c.count} preventivi</p>
+                  <p className="text-xs text-muted-foreground">{c.count} {c.count === 1 ? "preventivo" : "preventivi"}</p>
                 </div>
                 <span className="font-mono text-sm font-medium">{formatMoney(c.value)}</span>
               </div>

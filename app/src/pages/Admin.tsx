@@ -40,7 +40,7 @@ function UsersContent() {
           onChange={(e) => updateSub.mutate({ id: u.id, subscriptionStatus: e.target.value, subscriptionExpiresAt: u.subscriptionExpiresAt }, { onSuccess: () => pushToast("Abbonamento aggiornato") })}
           className="rounded-lg border border-border bg-background px-2.5 py-2 text-sm"
         >
-          <option value="free">Free</option>
+          <option value="free">Gratuito</option>
           <option value="premium">Premium</option>
         </select>
         <div className="flex justify-start sm:justify-end">

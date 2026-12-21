@@ -13,7 +13,15 @@ export function PriceListForm({ item, onClose, onSaved }: { item?: PriceListItem
   const create = useCreatePriceItem(); const update = useUpdatePriceItem();
   const [form, setForm] = useState<PriceListItemInput>({ name: item?.name ?? "", description: item?.description ?? "", unit: item?.unit ?? "ore", unitPrice: item?.unitPrice ?? 0, vatRate: item?.vatRate ?? 22, category: item?.category ?? "" });
   const set = (key: keyof PriceListItemInput) => (value: string) => setForm((current) => ({ ...current, [key]: ["unitPrice", "vatRate"].includes(key) ? Number(value) : value }));
-  const submit = (event: FormEvent) => { event.preventDefault(); if (item) update.mutate({ id: item.id, data: form }, { onSuccess: () => { pushToast("Voce di listino aggiornata"); onSaved(); } }); else create.mutate({ data: form }, { onSuccess: () => { pushToast("Voce di listino creata"); onSaved(); } }); };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!form.name.trim()) { pushToast("Inserisci il nome del servizio o prodotto.", "error"); return; }
+    if (!(form.unitPrice >= 0)) { pushToast("Il prezzo non può essere negativo.", "error"); return; }
+    if (!(form.vatRate >= 0 && form.vatRate <= 100)) { pushToast("L'IVA deve essere tra 0% e 100%.", "error"); return; }
+    const onError = () => pushToast("Salvataggio non riuscito, riprova.", "error");
+    if (item) update.mutate({ id: item.id, data: form }, { onSuccess: () => { pushToast("Voce di listino aggiornata"); onSaved(); }, onError });
+    else create.mutate({ data: form }, { onSuccess: () => { pushToast("Voce di listino creata"); onSaved(); }, onError });
+  };
   return <section className="mb-7 rounded-xl border border-secondary/40 bg-secondary/10 p-5 shadow-paper md:p-6"><div className="mb-6 flex items-center justify-between"><div><p className="font-mono text-[10px] uppercase tracking-[.14em] text-accent">{item ? "Modifica voce" : "Nuova voce"}</p><h2 className="mt-1 font-display text-xl font-extrabold">{item ? "Aggiorna voce di listino" : "Aggiungi al listino"}</h2></div><button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted"><X className="h-5 w-5" /></button></div><form onSubmit={submit} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><Field label="Nome servizio/prodotto" value={form.name} onChange={set("name")} required className="xl:col-span-2" /><Field label="Categoria" value={form.category} onChange={set("category")} placeholder="Facoltativo" /><Field label="Unità" value={form.unit} onChange={set("unit")} placeholder="ore, pz, giorni..." /><Field label="Prezzo unitario" type="number" value={form.unitPrice} onChange={set("unitPrice")} /><Field label="IVA %" type="number" value={form.vatRate} onChange={set("vatRate")} /><TextArea label="Descrizione" value={form.description} onChange={set("description")} className="md:col-span-2 xl:col-span-3" /><div className="flex justify-end gap-2 md:col-span-2 xl:col-span-3"><Button type="button" variant="ghost" onClick={onClose}>Annulla</Button><Button type="submit" variant="primary" disabled={create.isPending || update.isPending}>{create.isPending || update.isPending ? "Salvataggio..." : "Salva voce"} <Check className="h-4 w-4" /></Button></div></form></section>;
 }
 

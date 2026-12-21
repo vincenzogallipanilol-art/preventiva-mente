@@ -157,13 +157,20 @@ function itemFromRow(row: any): QuoteItem {
 
 function quoteFromRow(row: any): Quote {
   const client = row.clients;
+  // Un preventivo in bozza o inviato la cui validità è passata (data
+  // italiana) risulta scaduto, senza doverlo segnare a mano.
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
+  const status: QuoteStatus =
+    (row.status === "draft" || row.status === "sent") && row.valid_until && String(row.valid_until).slice(0, 10) < today
+      ? "expired"
+      : row.status;
   return {
     id: row.id,
     clientId: row.client_id,
     quoteNumber: row.quote_number,
     date: row.date,
     validUntil: row.valid_until,
-    status: row.status,
+    status,
     subtotal: Number(row.subtotal),
     discount: Number(row.discount),
     globalDiscount: Number(row.global_discount ?? 0),
@@ -243,7 +250,16 @@ export function useUpdateProfile() {
 
 async function fetchClients(userId: string, search?: string) {
   let query = supabase.from("clients").select("*").eq("user_id", userId).order("company_name", { ascending: true });
-  if (search) query = query.ilike("company_name", `%${search}%`);
+  if (search) {
+    // Cerca su azienda, nome, email e telefono. I caratteri speciali della
+    // sintassi or() di PostgREST vanno rimossi dal termine cercato.
+    const term = search.replace(/[%_,()*\\]/g, " ").trim();
+    if (term) {
+      query = query.or(
+        `company_name.ilike.%${term}%,name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`,
+      );
+    }
+  }
   const { data: rows, error } = await query;
   if (error) throw error;
   const { data: quoteRows, error: qError } = await supabase.from("quotes").select("client_id").eq("user_id", userId);
@@ -591,10 +607,22 @@ async function fetchEntitlement(userId: string): Promise<Entitlement> {
     .eq("reward_date", rewardDate);
   if (eventsError) throw eventsError;
   const isTemporaryPremium = Boolean(expiresAt);
+  // Il piano assegnato dall'amministratore (profiles.subscription_status)
+  // deve valere quanto le sessioni Premium temporanee: prima veniva
+  // ignorato e un account Premium risultava sempre FREE.
+  const { data: profileRow } = await supabase
+    .from("profiles")
+    .select("subscription_status, subscription_expires_at")
+    .eq("id", userId)
+    .maybeSingle();
+  const subscriptionActive =
+    profileRow?.subscription_status === "premium" &&
+    (!profileRow.subscription_expires_at || new Date(profileRow.subscription_expires_at) > now);
+  const isPremium = subscriptionActive || isTemporaryPremium;
   return {
-    plan: isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
-    effectivePlan: isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
-    isPremium: isTemporaryPremium,
+    plan: subscriptionActive ? "PREMIUM" : isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
+    effectivePlan: subscriptionActive ? "PREMIUM" : isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
+    isPremium,
     temporaryExpiresAt: expiresAt?.toISOString() ?? null,
     rewardsUsedToday: events?.length ?? 0,
     rewardsLimit: REWARD_LIMIT,

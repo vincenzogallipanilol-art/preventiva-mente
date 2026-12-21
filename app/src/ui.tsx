@@ -10,7 +10,13 @@ const money = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR
 const dateFormat = new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short", year: "numeric" });
 
 export function formatMoney(value?: number) { return money.format(Number(value ?? 0)); }
-export function formatDate(value?: string) { return value ? dateFormat.format(new Date(value)) : "—"; }
+export function formatDate(value?: string) {
+  if (!value) return "—";
+  // Le date "solo giorno" (YYYY-MM-DD) vanno ancorate a mezzogiorno UTC,
+  // altrimenti in alcuni fusi vengono mostrate il giorno prima.
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00Z`) : new Date(value);
+  return dateFormat.format(date);
+}
 export function initials(value = "") { return value.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "PM"; }
 
 export class ErrorBoundary extends Component<{ resetKey: unknown; children: ReactNode }, { hasError: boolean }> {
@@ -43,9 +49,36 @@ export function Button({ children, variant = "primary", className = "", ...props
 export function Field({ label, value, onChange, placeholder, type = "text", required = false, className = "" }: {
   label: string; value?: string | number; onChange?: (value: string) => void; placeholder?: string; type?: string; required?: boolean; className?: string;
 }) {
+  // I campi numerici sono input di testo con tastiera decimale: così la
+  // rotella del mouse non cambia il valore scorrendo la pagina, e sono
+  // accettati sia la virgola sia il punto come separatore decimale.
+  // Il testo grezzo resta locale finché si scrive (es. "2," o "-"), il
+  // valore normalizzato (con il punto) va al genitore.
+  const isNumber = type === "number";
+  const [raw, setRaw] = useState<string | null>(null);
+  const shown = isNumber
+    ? raw ?? String(value ?? "").replace(".", ",")
+    : value ?? "";
   return <label className={`block ${className}`}>
-    <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">{label}</span>
-    <input required={required} type={type} value={value ?? ""} placeholder={placeholder} onChange={(event) => onChange?.(event.target.value)} className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm text-foreground outline-none transition focus:border-secondary focus:ring-2 focus:ring-secondary/25" />
+    <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">{label}{required && <span className="text-destructive"> *</span>}</span>
+    <input
+      required={required}
+      type={isNumber ? "text" : type}
+      inputMode={isNumber ? "decimal" : undefined}
+      value={shown}
+      placeholder={placeholder}
+      onChange={(event) => {
+        if (isNumber) {
+          const text = event.target.value.replace(/[^\d.,-]/g, "");
+          setRaw(text);
+          onChange?.(text.replace(",", "."));
+        } else {
+          onChange?.(event.target.value);
+        }
+      }}
+      onBlur={() => setRaw(null)}
+      className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm text-foreground outline-none transition focus:border-secondary focus:ring-2 focus:ring-secondary/25"
+    />
   </label>;
 }
 
@@ -201,7 +234,7 @@ export function NotificationBell() {
       <Bell className="h-[18px] w-[18px]" />
       {unread.length > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-destructive-foreground">{unread.length}</span>}
     </button>
-    {open && <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-[340px] max-w-[88vw] overflow-hidden rounded-xl border border-border bg-card shadow-lift">
+    {open && <div className="fixed inset-x-4 top-[76px] z-40 overflow-hidden rounded-xl border border-border bg-card shadow-lift sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px] sm:max-w-[88vw]">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <p className="font-display text-sm font-extrabold">Aggiornamenti</p>
         {isAdmin && <button onClick={() => setComposerOpen((v) => !v)} className="text-[11px] font-bold text-accent hover:underline">{composerOpen ? "Annulla" : "+ Nuovo"}</button>}
