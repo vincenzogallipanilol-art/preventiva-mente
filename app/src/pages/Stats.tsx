@@ -1,15 +1,7 @@
 import { useMemo } from "react";
 import { BarChart3, CreditCard, Percent, ReceiptText, TrendingUp, Users } from "lucide-react";
 import { useListClients, useListQuotes } from "@/api";
-import { EmptyState, ErrorState, LoadingState, PageIntro, formatMoney } from "@/ui";
-
-const STATUS_LABELS: Record<string, string> = {
-  draft: "Bozza",
-  sent: "Inviato",
-  accepted: "Accettato",
-  rejected: "Rifiutato",
-  expired: "Scaduto",
-};
+import { EmptyState, ErrorState, LoadingState, PageIntro, QUOTE_STATUS_CONFIG, formatMoney } from "@/ui";
 
 const monthFormat = new Intl.DateTimeFormat("it-IT", { month: "short", year: "2-digit" });
 
@@ -115,7 +107,7 @@ export function StatsPage() {
           <div className="mt-4 space-y-3">
             {Object.entries(stats.byStatus).map(([status, count]) => (
               <div key={status} className="flex items-center justify-between text-sm">
-                <span className="font-medium">{STATUS_LABELS[status] ?? status}</span>
+                <span className="font-medium">{QUOTE_STATUS_CONFIG[status]?.label ?? status}</span>
                 <span className="font-mono text-muted-foreground">{count}</span>
               </div>
             ))}
@@ -136,7 +128,7 @@ export function StatsPage() {
               <div key={c.name} className="flex items-center justify-between border-b border-border pb-3 last:border-0 last:pb-0">
                 <div>
                   <p className="text-sm font-semibold">{c.name}</p>
-                  <p className="text-xs text-muted-foreground">{c.count} {c.count === 1 ? "preventivo" : "preventivi"}</p>
+                  <p className="text-xs text-muted-foreground">{c.count} preventivi</p>
                 </div>
                 <span className="font-mono text-sm font-medium">{formatMoney(c.value)}</span>
               </div>

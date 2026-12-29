@@ -4,7 +4,7 @@ import {
   useCreateAppointment, useDeleteAppointment, useListClients, useUpdateAppointment,
   useListAppointments, type Appointment, type AppointmentInput, type AppointmentStatus,
 } from "@/api";
-import { Button, EmptyState, ErrorState, Field, LoadingState, PageIntro, TextArea, confirmAction, pushToast } from "@/ui";
+import { Button, EmptyState, ErrorState, Field, LoadingState, PageIntro, StatusBadge, TextArea, confirmAction, pushToast } from "@/ui";
 
 const WEEKDAYS = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
 const timeFormat = new Intl.DateTimeFormat("it-IT", { hour: "2-digit", minute: "2-digit" });
@@ -34,9 +34,9 @@ function buildGrid(anchor: Date) {
 }
 
 const STATUS_CONFIG: Record<AppointmentStatus, { label: string; cls: string }> = {
-  scheduled: { label: "Programmato", cls: "bg-[hsl(210_40%_96%)] text-[hsl(215_60%_38%)]" },
-  done: { label: "Completato", cls: "bg-[hsl(150_35%_94%)] text-[hsl(160_55%_30%)]" },
-  cancelled: { label: "Annullato", cls: "bg-[hsl(4_55%_96%)] text-[hsl(2_62%_42%)]" },
+  scheduled: { label: "Programmato", cls: "bg-accent-soft text-accent" },
+  done: { label: "Completato", cls: "bg-primary-soft text-primary" },
+  cancelled: { label: "Annullato", cls: "bg-destructive-soft text-destructive" },
 };
 
 function AppointmentForm({ initialDate, existing, onClose, onSaved }: { initialDate: Date; existing?: Appointment; onClose: () => void; onSaved: () => void }) {
@@ -55,19 +55,18 @@ function AppointmentForm({ initialDate, existing, onClose, onSaved }: { initialD
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!title.trim() || !date || !startTime) { pushToast("Inserisci titolo, data e ora di inizio.", "error"); return; }
-    if (endTime && endTime <= startTime) { pushToast("L'ora di fine deve essere dopo l'ora di inizio.", "error"); return; }
+    if (!title || !date || !startTime) return;
     const startsAt = new Date(`${date}T${startTime}:00`).toISOString();
     const endsAt = endTime ? new Date(`${date}T${endTime}:00`).toISOString() : null;
     const payload: AppointmentInput = { clientId: clientId ? Number(clientId) : null, title, notes, location, startsAt, endsAt, status };
-    if (existing) update.mutate({ id: existing.id, data: payload }, { onSuccess: () => { pushToast("Appuntamento aggiornato"); onSaved(); }, onError: () => pushToast("Salvataggio non riuscito, riprova.", "error") });
-    else create.mutate({ data: payload }, { onSuccess: () => { pushToast("Appuntamento creato"); onSaved(); }, onError: () => pushToast("Salvataggio non riuscito, riprova.", "error") });
+    if (existing) update.mutate({ id: existing.id, data: payload }, { onSuccess: () => { pushToast("Appuntamento aggiornato"); onSaved(); } });
+    else create.mutate({ data: payload }, { onSuccess: () => { pushToast("Appuntamento creato"); onSaved(); } });
   };
 
   return <section className="mb-7 rounded-xl border border-secondary/40 bg-secondary/10 p-5 shadow-paper md:p-6">
     <div className="mb-6 flex items-center justify-between">
       <div><p className="font-mono text-[10px] uppercase tracking-[.14em] text-accent">{existing ? "Modifica appuntamento" : "Nuovo appuntamento"}</p><h2 className="mt-1 font-display text-xl font-extrabold">{existing ? "Aggiorna i dettagli" : "Pianifica un impegno"}</h2></div>
-      <button onClick={onClose} className="rounded-lg p-2 text-muted-foreground hover:bg-muted"><X className="h-5 w-5" /></button>
+      <button onClick={onClose} aria-label="Chiudi modulo" className="rounded-lg p-2 text-muted-foreground hover:bg-muted"><X className="h-5 w-5" /></button>
     </div>
     <form onSubmit={submit} className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
       <Field label="Titolo" value={title} onChange={setTitle} required className="xl:col-span-2" />
@@ -135,14 +134,14 @@ export function AgendaPage() {
           {dayAppointments.map((a) => <div key={a.id} className="p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0"><p className="font-display text-sm font-extrabold">{a.title}</p>{a.clientName && <p className="mt-0.5 text-xs text-muted-foreground">{a.clientName}</p>}</div>
-              <span className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${STATUS_CONFIG[a.status].cls}`}>{STATUS_CONFIG[a.status].label}</span>
+              <StatusBadge config={STATUS_CONFIG} status={a.status} fallback="scheduled" />
             </div>
             <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5"><Clock className="h-3.5 w-3.5" /> {timeFormat.format(new Date(a.startsAt))}{a.endsAt ? ` – ${timeFormat.format(new Date(a.endsAt))}` : ""}</span>
               {a.location && <span className="inline-flex items-center gap-1.5"><MapPin className="h-3.5 w-3.5" /> {a.location}</span>}
             </div>
             {a.notes && <p className="mt-2 text-sm text-muted-foreground">{a.notes}</p>}
-            <div className="mt-3 flex gap-2"><button onClick={() => { setShowForm(false); setEditing(a); }} className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted">Modifica</button><button onClick={async () => { const ok = await confirmAction({ title: "Eliminare questo appuntamento?", confirmLabel: "Elimina", danger: true }); if (ok) deleteAppointment.mutate({ id: a.id }, { onSuccess: () => pushToast("Appuntamento eliminato") }); }} className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-4 w-4" /></button></div>
+            <div className="mt-3 flex gap-2"><button onClick={() => { setShowForm(false); setEditing(a); }} className="rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-foreground hover:bg-muted">Modifica</button><button aria-label={`Elimina appuntamento ${a.title}`} onClick={async () => { const ok = await confirmAction({ title: "Eliminare questo appuntamento?", confirmLabel: "Elimina", danger: true }); if (ok) deleteAppointment.mutate({ id: a.id }, { onSuccess: () => pushToast("Appuntamento eliminato") }); }} className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive"><Trash2 className="h-4 w-4" /></button></div>
           </div>)}
         </div>}
       </section>
