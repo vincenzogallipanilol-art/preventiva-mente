@@ -10,13 +10,7 @@ const money = new Intl.NumberFormat("it-IT", { style: "currency", currency: "EUR
 const dateFormat = new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "short", year: "numeric" });
 
 export function formatMoney(value?: number) { return money.format(Number(value ?? 0)); }
-export function formatDate(value?: string) {
-  if (!value) return "—";
-  // Le date "solo giorno" (YYYY-MM-DD) vanno ancorate a mezzogiorno UTC,
-  // altrimenti in alcuni fusi vengono mostrate il giorno prima.
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T12:00:00Z`) : new Date(value);
-  return dateFormat.format(date);
-}
+export function formatDate(value?: string) { return value ? dateFormat.format(new Date(value)) : "—"; }
 export function initials(value = "") { return value.split(" ").filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "PM"; }
 
 export class ErrorBoundary extends Component<{ resetKey: unknown; children: ReactNode }, { hasError: boolean }> {
@@ -38,47 +32,35 @@ export function Button({ children, variant = "primary", className = "", ...props
 }) {
   const styles = {
     primary: "bg-primary text-primary-foreground hover:opacity-90 shadow-paper",
-    secondary: "border border-border bg-card text-foreground hover:bg-muted",
-    ghost: "text-muted-foreground hover:text-foreground hover:bg-muted",
-    danger: "border border-destructive/30 text-destructive hover:bg-destructive/10",
+    secondary: "border border-border bg-card text-foreground hover:bg-card2",
+    ghost: "text-muted-foreground hover:text-foreground hover:bg-card2",
+    danger: "bg-destructive text-white hover:opacity-90",
     gold: "bg-secondary text-secondary-foreground hover:brightness-95",
   };
-  return <button className={`inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2.5 text-sm font-semibold transition-all duration-200 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props}>{children}</button>;
+  return <button className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition-all duration-200 active:scale-[.98] disabled:cursor-not-allowed disabled:opacity-50 ${styles[variant]} ${className}`} {...props}>{children}</button>;
+}
+
+// Status config condivisa: unica fonte di verità per i colori/etichette di stato
+// preventivo (StatusChip, Stats, filtri) e per quelli degli appuntamenti (Agenda).
+export const QUOTE_STATUS_CONFIG: Record<string, { label: string; cls: string }> = {
+  draft: { label: "Bozza", cls: "bg-card2 text-muted-foreground" },
+  sent: { label: "Inviato", cls: "bg-secondary-soft text-secondary" },
+  accepted: { label: "Accettato", cls: "bg-primary-soft text-primary" },
+  rejected: { label: "Rifiutato", cls: "bg-destructive-soft text-destructive" },
+  expired: { label: "Scaduto", cls: "bg-destructive-soft text-destructive" },
+};
+
+export function StatusBadge({ config, status, fallback }: { config: Record<string, { label: string; cls: string }>; status?: string; fallback: string }) {
+  const item = config[status ?? fallback] ?? config[fallback];
+  return <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${item.cls}`}><span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-current opacity-70" />{item.label}</span>;
 }
 
 export function Field({ label, value, onChange, placeholder, type = "text", required = false, className = "" }: {
   label: string; value?: string | number; onChange?: (value: string) => void; placeholder?: string; type?: string; required?: boolean; className?: string;
 }) {
-  // I campi numerici sono input di testo con tastiera decimale: così la
-  // rotella del mouse non cambia il valore scorrendo la pagina, e sono
-  // accettati sia la virgola sia il punto come separatore decimale.
-  // Il testo grezzo resta locale finché si scrive (es. "2," o "-"), il
-  // valore normalizzato (con il punto) va al genitore.
-  const isNumber = type === "number";
-  const [raw, setRaw] = useState<string | null>(null);
-  const shown = isNumber
-    ? raw ?? String(value ?? "").replace(".", ",")
-    : value ?? "";
   return <label className={`block ${className}`}>
-    <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">{label}{required && <span className="text-destructive"> *</span>}</span>
-    <input
-      required={required}
-      type={isNumber ? "text" : type}
-      inputMode={isNumber ? "decimal" : undefined}
-      value={shown}
-      placeholder={placeholder}
-      onChange={(event) => {
-        if (isNumber) {
-          const text = event.target.value.replace(/[^\d.,-]/g, "");
-          setRaw(text);
-          onChange?.(text.replace(",", "."));
-        } else {
-          onChange?.(event.target.value);
-        }
-      }}
-      onBlur={() => setRaw(null)}
-      className="h-11 w-full rounded-lg border border-input bg-card px-3.5 text-sm text-foreground outline-none transition focus:border-secondary focus:ring-2 focus:ring-secondary/25"
-    />
+    <span className="mb-1.5 block text-xs font-bold text-foreground">{label}</span>
+    <input required={required} type={type} value={value ?? ""} placeholder={placeholder} onChange={(event) => onChange?.(event.target.value)} className="min-h-[52px] w-full rounded-2xl border border-border bg-card2 px-3.5 text-[1rem] text-foreground outline-none transition focus:border-primary" />
   </label>;
 }
 
@@ -86,17 +68,17 @@ export function TextArea({ label, value, onChange, placeholder, rows = 4, classN
   label: string; value?: string; onChange?: (value: string) => void; placeholder?: string; rows?: number; className?: string;
 }) {
   return <label className={`block ${className}`}>
-    <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">{label}</span>
-    <textarea rows={rows} value={value ?? ""} placeholder={placeholder} onChange={(event) => onChange?.(event.target.value)} className="w-full resize-y rounded-lg border border-input bg-card px-3.5 py-3 text-sm text-foreground outline-none transition focus:border-secondary focus:ring-2 focus:ring-secondary/25" />
+    <span className="mb-1.5 block text-xs font-bold text-foreground">{label}</span>
+    <textarea rows={rows} value={value ?? ""} placeholder={placeholder} onChange={(event) => onChange?.(event.target.value)} className="w-full resize-y rounded-2xl border border-border bg-card2 px-3.5 py-3 text-[1rem] text-foreground outline-none transition focus:border-primary" />
   </label>;
 }
 
 export function LoadingState() {
-  return <div className="space-y-3"><div className="h-5 w-32 animate-pulse rounded bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-muted" /><div className="h-24 animate-pulse rounded-xl bg-muted" /></div>;
+  return <div className="space-y-3"><div className="h-5 w-32 animate-pulse rounded bg-card2" /><div className="h-24 animate-pulse rounded-card bg-card2" /><div className="h-24 animate-pulse rounded-card bg-card2" /></div>;
 }
 
 export function ErrorState({ retry }: { retry: () => void }) {
-  return <div className="rounded-xl border border-destructive/25 bg-destructive/5 p-7 text-center">
+  return <div className="rounded-card border border-destructive/25 bg-destructive-soft p-7 text-center">
     <CircleAlert className="mx-auto mb-3 h-7 w-7 text-destructive" /><h3 className="font-display text-lg font-bold">Qualcosa non torna</h3>
     <p className="mt-1 text-sm text-muted-foreground">Non riusciamo a caricare questi dati. Riprova tra poco.</p>
     <Button variant="secondary" className="mt-4" onClick={retry}>Riprova</Button>
@@ -104,27 +86,19 @@ export function ErrorState({ retry }: { retry: () => void }) {
 }
 
 export function EmptyState({ icon: Icon, title, description, action }: { icon: typeof ReceiptText; title: string; description: string; action?: ReactNode }) {
-  return <div className="rounded-xl border border-dashed border-border bg-card/70 px-6 py-14 text-center">
-    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-accent"><Icon className="h-5 w-5" /></div>
+  return <div className="rounded-card border border-dashed border-border bg-card/70 px-6 py-14 text-center">
+    <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-card2 text-primary"><Icon className="h-5 w-5" /></div>
     <h3 className="font-display text-lg font-bold">{title}</h3><p className="mx-auto mt-1 max-w-sm text-sm leading-6 text-muted-foreground">{description}</p>{action && <div className="mt-5">{action}</div>}
   </div>;
 }
 
 export function StatusChip({ status }: { status?: string }) {
-  const config: Record<string, { label: string; cls: string }> = {
-    draft: { label: "Bozza", cls: "bg-muted text-muted-foreground" },
-    sent: { label: "Inviato", cls: "bg-[hsl(210_40%_96%)] text-[hsl(215_60%_38%)]" },
-    accepted: { label: "Accettato", cls: "bg-[hsl(150_35%_94%)] text-[hsl(160_55%_30%)]" },
-    rejected: { label: "Rifiutato", cls: "bg-[hsl(4_55%_96%)] text-[hsl(2_62%_42%)]" },
-    expired: { label: "Scaduto", cls: "bg-[hsl(40_75%_93%)] text-[hsl(32_70%_35%)]" },
-  };
-  const item = config[status ?? "draft"] ?? config.draft;
-  return <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-[11px] font-bold ${item.cls}`}><span className="mr-1.5 h-1.5 w-1.5 rounded-full bg-current opacity-70" />{item.label}</span>;
+  return <StatusBadge config={QUOTE_STATUS_CONFIG} status={status} fallback="draft" />;
 }
 
 export function PageIntro({ eyebrow, title, description, action }: { eyebrow: string; title: string; description?: string; action?: ReactNode }) {
   return <div className="mb-8 flex flex-col justify-between gap-5 md:flex-row md:items-end animate-enter">
-    <div><p className="mb-2 font-mono text-[11px] font-medium uppercase tracking-[.18em] text-accent">{eyebrow}</p><h1 className="font-display text-3xl font-extrabold tracking-[-.03em] text-foreground md:text-[2.45rem]">{title}</h1>{description && <p className="mt-2 max-w-2xl text-sm leading-6 text-muted-foreground">{description}</p>}</div>{action}
+    <div><p className="mb-2 text-[.8rem] font-semibold text-muted-foreground">{eyebrow}</p><h1 className="font-display text-[1.45rem] font-extrabold tracking-[-.02em] text-foreground md:text-3xl">{title}</h1>{description && <p className="mt-1 max-w-2xl text-sm font-semibold leading-6 text-muted-foreground">{description}</p>}</div>{action}
   </div>;
 }
 
@@ -148,8 +122,8 @@ export function Toaster() {
     toastListeners.push(setItems);
     return () => { toastListeners = toastListeners.filter((l) => l !== setItems); };
   }, []);
-  return <div className="pointer-events-none fixed bottom-4 right-4 z-[70] flex flex-col items-end gap-2">
-    {items.map((t) => <div key={t.id} className={`pointer-events-auto rounded-lg px-4 py-3 text-sm font-semibold shadow-lift ${t.variant === "error" ? "bg-destructive text-destructive-foreground" : "bg-primary text-primary-foreground"}`}>{t.message}</div>)}
+  return <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[70] flex flex-col items-center gap-2 px-4 sm:items-end sm:right-4 sm:left-auto">
+    {items.map((t) => <div key={t.id} className={`pointer-events-auto max-w-[92vw] rounded-full px-5 py-3 text-center text-sm font-bold shadow-lift ${t.variant === "error" ? "bg-destructive text-white" : "bg-foreground text-background"}`}>{t.message}</div>)}
   </div>;
 }
 
@@ -170,13 +144,14 @@ export function ConfirmHost() {
   }, []);
   const respond = (value: boolean) => { setOpts(null); confirmResolver?.(value); confirmResolver = null; };
   if (!opts) return null;
-  return <div className="fixed inset-0 z-[80] flex items-center justify-center bg-primary/40 px-4" onClick={() => respond(false)}>
-    <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-xl border border-border bg-card p-6 shadow-lift">
+  return <div className="fixed inset-0 z-[80] flex items-end justify-center bg-foreground/50 sm:items-center" onClick={() => respond(false)}>
+    <div onClick={(e) => e.stopPropagation()} className="w-full max-w-sm rounded-t-3xl border border-border bg-card p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] shadow-lift sm:rounded-card sm:pb-6">
+      <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-border sm:hidden" />
       <h3 className="font-display text-lg font-extrabold">{opts.title}</h3>
-      {opts.description && <p className="mt-2 text-sm leading-6 text-muted-foreground">{opts.description}</p>}
-      <div className="mt-6 flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => respond(false)}>Annulla</Button>
+      {opts.description && <p className="mt-2 text-sm font-semibold leading-6 text-muted-foreground">{opts.description}</p>}
+      <div className="mt-6 grid gap-2 sm:flex sm:justify-end">
         <Button variant={opts.danger ? "danger" : "primary"} onClick={() => respond(true)}>{opts.confirmLabel ?? "Conferma"}</Button>
+        <Button variant="ghost" onClick={() => respond(false)}>Annulla</Button>
       </div>
     </div>
   </div>;
@@ -230,11 +205,11 @@ export function NotificationBell() {
   };
 
   return <div className="relative" ref={panelRef}>
-    <button onClick={toggle} title="Notifiche" className="relative rounded-lg p-2.5 text-muted-foreground transition hover:bg-muted hover:text-foreground">
+    <button onClick={toggle} title="Notifiche" aria-label={unread.length > 0 ? `Notifiche, ${unread.length} non lette` : "Notifiche"} className="relative flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card text-foreground transition hover:bg-card2">
       <Bell className="h-[18px] w-[18px]" />
-      {unread.length > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-destructive-foreground">{unread.length}</span>}
+      {unread.length > 0 && <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[9px] font-bold text-white">{unread.length}</span>}
     </button>
-    {open && <div className="fixed inset-x-4 top-[76px] z-40 overflow-hidden rounded-xl border border-border bg-card shadow-lift sm:absolute sm:inset-x-auto sm:right-0 sm:top-[calc(100%+8px)] sm:w-[340px] sm:max-w-[88vw]">
+    {open && <div className="absolute right-0 top-[calc(100%+8px)] z-40 w-[340px] max-w-[88vw] overflow-hidden rounded-card border border-border bg-card shadow-lift">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
         <p className="font-display text-sm font-extrabold">Aggiornamenti</p>
         {isAdmin && <button onClick={() => setComposerOpen((v) => !v)} className="text-[11px] font-bold text-accent hover:underline">{composerOpen ? "Annulla" : "+ Nuovo"}</button>}

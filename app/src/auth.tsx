@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabaseClient";
+import { pushToast } from "./ui";
 
 type AuthState = { session: Session | null; loading: boolean };
 const AuthContext = createContext<AuthState>({ session: null, loading: true });
@@ -27,11 +28,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
       setLoading(false);
-      if (data.session?.user) void bootstrapUser(data.session.user.id, data.session.user.email);
+      if (data.session?.user) bootstrapUser(data.session.user.id, data.session.user.email).catch((err) => {
+        console.error("bootstrapUser fallito", err);
+        pushToast("Non siamo riusciti a preparare il tuo profilo. Riprova ad aggiornare la pagina.", "error");
+      });
     });
     const { data: listener } = supabase.auth.onAuthStateChange((_event, next) => {
       setSession(next);
-      if (next?.user) void bootstrapUser(next.user.id, next.user.email);
+      if (next?.user) bootstrapUser(next.user.id, next.user.email).catch((err) => {
+        console.error("bootstrapUser fallito", err);
+        pushToast("Non siamo riusciti a preparare il tuo profilo. Riprova ad aggiornare la pagina.", "error");
+      });
     });
     return () => listener.subscription.unsubscribe();
   }, []);
@@ -69,27 +76,27 @@ export function LoginScreen() {
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-5">
-      <div className="w-full max-w-sm rounded-xl border border-border bg-card p-7 shadow-paper">
+      <div className="w-full max-w-sm rounded-card border border-border bg-card p-7 shadow-paper">
         <div className="mb-6 flex items-center gap-3">
-          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary font-mono font-bold text-secondary">P</span>
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary font-display font-bold text-secondary">P</span>
           <span className="font-display text-lg font-extrabold">
             Preventiva<span className="text-accent">-Mente</span>
           </span>
         </div>
         <form onSubmit={submit} className="space-y-4">
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">Email</span>
+            <span className="mb-1.5 block text-xs font-bold text-foreground">Email</span>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nome@studio.it"
-              className="h-11 w-full rounded-lg border border-input bg-background px-3.5 text-sm outline-none focus:border-secondary focus:ring-2 focus:ring-secondary/25"
+              className="min-h-[52px] w-full rounded-2xl border border-border bg-card2 px-3.5 text-[1rem] outline-none focus:border-primary"
             />
           </label>
           <label className="block">
-            <span className="mb-1.5 block text-xs font-semibold uppercase tracking-[.08em] text-muted-foreground">Password</span>
+            <span className="mb-1.5 block text-xs font-bold text-foreground">Password</span>
             <input
               type="password"
               required
@@ -97,14 +104,14 @@ export function LoginScreen() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="••••••••"
-              className="h-11 w-full rounded-lg border border-input bg-background px-3.5 text-sm outline-none focus:border-secondary focus:ring-2 focus:ring-secondary/25"
+              className="min-h-[52px] w-full rounded-2xl border border-border bg-card2 px-3.5 text-[1rem] outline-none focus:border-primary"
             />
           </label>
           {error && <p className="text-xs text-destructive">{error}</p>}
           <button
             type="submit"
             disabled={pending}
-            className="h-11 w-full rounded-lg bg-primary text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
+            className="min-h-[52px] w-full rounded-2xl bg-primary text-sm font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-50"
           >
             {pending ? "Attendere..." : mode === "login" ? "Accedi" : "Crea account"}
           </button>
@@ -127,7 +134,7 @@ export function LoginScreen() {
         <button
           type="button"
           onClick={withGoogle}
-          className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-input bg-white text-sm font-semibold text-neutral-800 transition hover:bg-neutral-50"
+          className="flex min-h-[52px] w-full items-center justify-center gap-2 rounded-2xl border border-border bg-white text-sm font-semibold text-neutral-800 transition hover:bg-neutral-50"
         >
           <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
             <path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3c-1.6 4.6-6 8-11.3 8-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.9 1.2 8 3.1l5.7-5.7C34.6 6 29.6 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.7-.4-3.5z"/>
