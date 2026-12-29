@@ -2,7 +2,7 @@ import { Suspense, lazy, type ReactNode, useEffect, useRef, useState } from "rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Link, Route, Router as WouterRouter, Switch, useLocation } from "wouter";
 import {
-  ArrowUpRight, BarChart3, BookOpen, CalendarDays, ChevronRight, LayoutDashboard, LifeBuoy, LogOut, Menu, MonitorSmartphone, MoreHorizontal, Plus, ReceiptText, Settings2, ShieldCheck, Sliders, Smartphone, Sparkles, Users, X,
+  ArrowUpRight, BarChart3, BookOpen, CalendarDays, ChevronRight, Home, LayoutDashboard, LifeBuoy, LogOut, Menu, MonitorSmartphone, MoreHorizontal, Plus, ReceiptText, Settings2, ShieldCheck, Sliders, Smartphone, Sparkles, Users, X,
 } from "lucide-react";
 import { useGetProfile, useIsAdmin } from "@/api";
 import { AuthProvider, LoginScreen, useAuth } from "@/auth";
@@ -28,6 +28,7 @@ function useIsMobileViewport() {
   return isMobile;
 }
 import Dashboard from "@/pages/Dashboard";
+import MobileHome from "@/pages/MobileHome";
 import { NewQuotePage, QuoteDetailPage, QuotesPage } from "@/pages/Quotes";
 import ClientsPage from "@/pages/Clients";
 const PriceListPage = lazy(() => import("@/pages/PriceList"));
@@ -78,16 +79,16 @@ function DesktopShell({ children, onSwitchToMobile }: { children: ReactNode; onS
       <div className="mt-5 flex items-center gap-3 border-t border-sidebar-border pt-4"><div className="flex h-8 w-8 items-center justify-center rounded-full bg-secondary font-display text-xs font-extrabold text-primary">{initials(profile?.ownerName || profile?.businessName)}</div><div className="min-w-0 flex-1"><p className="truncate text-xs font-bold">{profile?.ownerName || "Il tuo profilo"}</p><p className="truncate text-[11px] text-sidebar-foreground/45">{profile?.businessName || "La tua attività"}</p></div><button onClick={() => supabase.auth.signOut()} title="Esci" aria-label="Esci dall'account" className="rounded p-1.5 text-sidebar-foreground/50 hover:bg-sidebar-accent hover:text-sidebar-foreground"><LogOut className="h-4 w-4" /></button></div>
     </aside>
     {mobileOpen && <button aria-label="Chiudi menu" onClick={() => setMobileOpen(false)} className="fixed inset-0 z-40 bg-primary/35 md:hidden" />}
-    <main className="min-w-0 flex-1"><header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-border/70 bg-background/90 px-5 backdrop-blur md:px-10"><button onClick={() => setMobileOpen(true)} aria-label="Apri menu" className="rounded-lg p-2 text-muted-foreground hover:bg-muted md:hidden"><Menu className="h-5 w-5" /></button><div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span className="h-1.5 w-1.5 rounded-full bg-accent" /> Tutto sotto controllo</div><div className="ml-auto flex items-center gap-2"><NotificationBell /><Link href="/quotes/new" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-paper transition hover:opacity-90"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Nuovo preventivo</span></Link></div></header><div className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-10">{children}</div></main>
+    <main className="min-w-0 flex-1"><header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-border/70 bg-background/90 px-5 backdrop-blur md:px-10"><button onClick={() => setMobileOpen(true)} aria-label="Apri menu" className="rounded-lg p-2 text-muted-foreground hover:bg-muted md:hidden"><Menu className="h-5 w-5" /></button><div className="hidden items-center gap-2 text-xs text-muted-foreground md:flex"><span className="h-1.5 w-1.5 rounded-full bg-accent" /> Tutto sotto controllo</div><div className="ml-auto flex items-center gap-2">{onSwitchToMobile && <button onClick={onSwitchToMobile} title="Torna alla modalità mobile" aria-label="Torna alla modalità mobile" className="flex h-9 w-9 items-center justify-center rounded-lg border border-border text-muted-foreground transition hover:bg-muted hover:text-foreground"><Smartphone className="h-[18px] w-[18px]" /></button>}<NotificationBell /><Link href="/quotes/new" className="inline-flex items-center gap-2 rounded-lg bg-primary px-3 py-2 text-xs font-bold text-primary-foreground shadow-paper transition hover:opacity-90"><Plus className="h-4 w-4" /><span className="hidden sm:inline">Nuovo preventivo</span></Link></div></header><div className="mx-auto max-w-[1440px] px-5 py-8 md:px-10 md:py-10">{children}</div></main>
   </div>;
 }
 
 // ---------- Shell mobile: ispirato al mockup (appbar + menu profilo + barra pillola in basso) ----------
-const MOBILE_NAV = [
-  { href: "/", label: "Panoramica", icon: LayoutDashboard },
-  { href: "/quotes", label: "Preventivi", icon: ReceiptText },
-  { href: "/clients", label: "Clienti", icon: Users },
-  { href: "/agenda", label: "Agenda", icon: CalendarDays },
+// Le 3 sezioni a scorrimento laterale (come nel mockup): Preventivi | Home | Clienti.
+const MOBILE_SWIPE_PAGES: { href: string; label: string; Component: () => ReactNode }[] = [
+  { href: "/quotes", label: "Preventivi", Component: QuotesPage },
+  { href: "/", label: "Home", Component: MobileHome },
+  { href: "/clients", label: "Clienti", Component: ClientsPage },
 ];
 const MOBILE_MORE = [
   { href: "/pricelist", label: "Listino", icon: BookOpen },
@@ -141,11 +142,50 @@ function greeting() {
 }
 
 function MobileShell({ children, onSwitchToDesktop }: { children: ReactNode; onSwitchToDesktop: () => void }) {
-  const [location] = useLocation();
+  const [location, setLocation] = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
   const { data: profile } = useGetProfile();
   const dateLabel = new Intl.DateTimeFormat("it-IT", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
   const isMoreActive = MOBILE_MORE.some((item) => item.href === location);
+  const swipeIndex = MOBILE_SWIPE_PAGES.findIndex((p) => p.href === location);
+  const isSwipePage = swipeIndex !== -1;
+  const containerRef = useRef<HTMLDivElement>(null);
+  const programmaticScroll = useRef(false);
+  const scrollTimeout = useRef<ReturnType<typeof setTimeout>>();
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!isSwipePage || !el) return;
+    const target = swipeIndex * el.clientWidth;
+    if (Math.abs(el.scrollLeft - target) > 4) {
+      programmaticScroll.current = true;
+      el.scrollTo({ left: target, behavior: "auto" });
+      setTimeout(() => { programmaticScroll.current = false; }, 60);
+    }
+  }, [isSwipePage, swipeIndex]);
+
+  const onScroll = () => {
+    if (programmaticScroll.current) return;
+    if (scrollTimeout.current) clearTimeout(scrollTimeout.current);
+    scrollTimeout.current = setTimeout(() => {
+      const el = containerRef.current;
+      if (!el || el.clientWidth === 0) return;
+      const idx = Math.round(el.scrollLeft / el.clientWidth);
+      const page = MOBILE_SWIPE_PAGES[idx];
+      if (page && page.href !== location) setLocation(page.href);
+    }, 120);
+  };
+
+  const goTo = (idx: number) => {
+    const el = containerRef.current;
+    const page = MOBILE_SWIPE_PAGES[idx];
+    if (!el || !page) return;
+    programmaticScroll.current = true;
+    el.scrollTo({ left: idx * el.clientWidth, behavior: "smooth" });
+    setLocation(page.href);
+    setTimeout(() => { programmaticScroll.current = false; }, 400);
+  };
+
   return <div className="flex min-h-screen flex-col bg-background">
     <header className="sticky top-0 z-30 bg-background/95 px-4 pb-2 pt-4 backdrop-blur">
       <div className="mx-auto flex max-w-[640px] items-center gap-2.5">
@@ -156,11 +196,24 @@ function MobileShell({ children, onSwitchToDesktop }: { children: ReactNode; onS
         <NotificationBell />
         <MobileProfileMenu onSwitchToDesktop={onSwitchToDesktop} />
       </div>
+      {isSwipePage && <nav aria-label="Sezioni" role="tablist" className="mx-auto mt-3 flex max-w-[640px] items-center justify-between gap-1">
+        {MOBILE_SWIPE_PAGES.map((page, i) => page.label === "Home" ? (
+          <button key={page.href} role="tab" aria-selected={i === swipeIndex} aria-label="Home" onClick={() => goTo(i)} className={`mx-1 flex h-12 w-12 flex-none items-center justify-center rounded-full bg-primary text-primary-foreground shadow-paper transition ${i === swipeIndex ? "ring-2 ring-primary ring-offset-2 ring-offset-background" : "opacity-90"}`}>
+            <Home className="h-5 w-5" />
+          </button>
+        ) : (
+          <button key={page.href} role="tab" aria-selected={i === swipeIndex} onClick={() => goTo(i)} className={`min-h-[44px] flex-1 rounded-full px-3 text-[.85rem] font-extrabold transition ${i === swipeIndex ? "bg-primary text-primary-foreground" : "bg-card text-muted-foreground border border-border"}`}>{page.label}</button>
+        ))}
+      </nav>}
     </header>
-    <main className="mx-auto w-full max-w-[640px] flex-1 px-4 pb-28 pt-1">{children}</main>
-    <nav aria-label="Sezioni" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-3 pb-[max(.6rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
+    {isSwipePage ? <main ref={containerRef} onScroll={onScroll} className="flex flex-1 snap-x snap-mandatory overflow-x-auto overflow-y-hidden [-webkit-overflow-scrolling:touch] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {MOBILE_SWIPE_PAGES.map(({ href, Component }) => <div key={href} className="box-border w-full flex-none snap-start overflow-y-auto px-4 pb-28 pt-1" style={{ flexBasis: "100%" }}>
+        <div className="mx-auto max-w-[640px]"><Component /></div>
+      </div>)}
+    </main> : <main className="mx-auto w-full max-w-[640px] flex-1 px-4 pb-28 pt-1">{children}</main>}
+    <nav aria-label="Altre sezioni" className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 px-3 pb-[max(.6rem,env(safe-area-inset-bottom))] pt-2 backdrop-blur">
       <div className="mx-auto flex max-w-[640px] items-center justify-between gap-1">
-        {MOBILE_NAV.map(({ href, label, icon: Icon }) => <Link key={href} href={href} className={`flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[.68rem] font-bold ${location === href ? "text-primary" : "text-muted-foreground"}`}><Icon className="h-5 w-5" />{label}</Link>)}
+        <Link href="/agenda" className={`flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[.68rem] font-bold ${location === "/agenda" ? "text-primary" : "text-muted-foreground"}`}><CalendarDays className="h-5 w-5" />Agenda</Link>
         <button onClick={() => setMoreOpen(true)} className={`flex min-h-[52px] flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl text-[.68rem] font-bold ${isMoreActive ? "text-primary" : "text-muted-foreground"}`}><MoreHorizontal className="h-5 w-5" />Altro</button>
       </div>
     </nav>
