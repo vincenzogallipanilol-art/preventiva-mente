@@ -40,7 +40,7 @@ function UsersContent() {
           onChange={(e) => updateSub.mutate({ id: u.id, subscriptionStatus: e.target.value, subscriptionExpiresAt: u.subscriptionExpiresAt }, { onSuccess: () => pushToast("Abbonamento aggiornato") })}
           className="rounded-lg border border-border bg-background px-2.5 py-2 text-sm"
         >
-          <option value="free">Gratuito</option>
+          <option value="free">Free</option>
           <option value="premium">Premium</option>
         </select>
         <div className="flex justify-start sm:justify-end">
@@ -149,16 +149,23 @@ function FormsContent() {
     {creating && <form onSubmit={submitNew} className="grid gap-4 rounded-xl border border-secondary/40 bg-secondary/10 p-5 shadow-paper sm:grid-cols-[1fr_1fr_auto]">
       <Field label="Chiave (form_key)" value={newKey} onChange={setNewKey} placeholder="contatto" required />
       <Field label="Etichetta" value={newLabel} onChange={setNewLabel} placeholder="Modulo di contatto" required />
-      <div className="flex items-end"><Button type="submit"><Check className="h-4 w-4" /> Crea</Button></div>
+      <div className="flex items-end"><Button type="submit" disabled={createForm.isPending}>{createForm.isPending ? "Creazione..." : <><Check className="h-4 w-4" /> Crea</>}</Button></div>
     </form>}
 
     {(forms ?? []).length === 0 ? <EmptyState icon={Plus} title="Nessun form" description="Crea il primo form personalizzato." /> : (forms ?? []).map((f) => (
-      <FormEditor key={f.id} form={f} onUpdate={(fields) => updateForm.mutate({ id: f.id, data: { fields } }, { onSuccess: () => pushToast("Form aggiornato") })} onDelete={() => deleteForm.mutate({ id: f.id }, { onSuccess: () => pushToast("Form eliminato") })} />
+      <FormEditor
+        key={f.id}
+        form={f}
+        saving={updateForm.isPending && updateForm.variables?.id === f.id}
+        deleting={deleteForm.isPending && deleteForm.variables?.id === f.id}
+        onUpdate={(fields) => updateForm.mutate({ id: f.id, data: { fields } }, { onSuccess: () => pushToast("Form aggiornato") })}
+        onDelete={() => deleteForm.mutate({ id: f.id }, { onSuccess: () => pushToast("Form eliminato") })}
+      />
     ))}
   </div>;
 }
 
-function FormEditor({ form, onUpdate, onDelete }: { form: { id: number; formKey: string; label: string; fields: FormFieldDef[] }; onUpdate: (fields: FormFieldDef[]) => void; onDelete: () => void }) {
+function FormEditor({ form, onUpdate, onDelete, saving, deleting }: { form: { id: number; formKey: string; label: string; fields: FormFieldDef[] }; onUpdate: (fields: FormFieldDef[]) => void; onDelete: () => void; saving?: boolean; deleting?: boolean }) {
   const [fields, setFields] = useState<FormFieldDef[]>(form.fields.length > 0 ? form.fields : []);
 
   const addField = () => setFields((current) => [...current, emptyField()]);
@@ -168,28 +175,28 @@ function FormEditor({ form, onUpdate, onDelete }: { form: { id: number; formKey:
   return <section className="rounded-xl border border-border bg-card p-5 shadow-paper md:p-6">
     <div className="mb-4 flex items-center justify-between">
       <div><h3 className="font-display text-base font-extrabold">{form.label}</h3><p className="font-mono text-xs text-muted-foreground">{form.formKey}</p></div>
-      <button onClick={onDelete} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-destructive"><Trash2 className="h-4 w-4" /></button>
+      <button onClick={onDelete} disabled={deleting || saving} aria-label={`Elimina form ${form.label}`} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"><Trash2 className="h-4 w-4" /></button>
     </div>
     <div className="space-y-3">
       {fields.map((field, index) => (
         <div key={index} className="grid grid-cols-2 gap-2 sm:grid-cols-[1fr_1fr_.7fr_auto_auto]">
-          <input value={field.key} onChange={(e) => updateField(index, { key: e.target.value })} placeholder="chiave" className="rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-          <input value={field.label} onChange={(e) => updateField(index, { label: e.target.value })} placeholder="etichetta" className="rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-          <select value={field.type} onChange={(e) => updateField(index, { type: e.target.value })} className="rounded-lg border border-border bg-background px-2 py-2 text-sm">
+          <input disabled={saving} value={field.key} onChange={(e) => updateField(index, { key: e.target.value })} placeholder="chiave" className="rounded-lg border border-border bg-background px-3 py-2 text-sm disabled:opacity-50" />
+          <input disabled={saving} value={field.label} onChange={(e) => updateField(index, { label: e.target.value })} placeholder="etichetta" className="rounded-lg border border-border bg-background px-3 py-2 text-sm disabled:opacity-50" />
+          <select disabled={saving} value={field.type} onChange={(e) => updateField(index, { type: e.target.value })} className="rounded-lg border border-border bg-background px-2 py-2 text-sm disabled:opacity-50">
             <option value="text">Testo</option>
             <option value="number">Numero</option>
             <option value="date">Data</option>
             <option value="select">Scelta</option>
             <option value="checkbox">Checkbox</option>
           </select>
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" checked={field.required} onChange={(e) => updateField(index, { required: e.target.checked })} /> Obbligatorio</label>
-          <button onClick={() => removeField(index)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-destructive"><X className="h-4 w-4" /></button>
+          <label className="flex items-center gap-1.5 text-xs text-muted-foreground"><input type="checkbox" disabled={saving} checked={field.required} onChange={(e) => updateField(index, { required: e.target.checked })} /> Obbligatorio</label>
+          <button onClick={() => removeField(index)} disabled={saving} aria-label="Rimuovi campo" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-destructive disabled:opacity-50"><X className="h-4 w-4" /></button>
         </div>
       ))}
     </div>
     <div className="mt-4 flex gap-2">
-      <Button variant="ghost" onClick={addField}><Plus className="h-4 w-4" /> Aggiungi campo</Button>
-      <Button onClick={() => onUpdate(fields)}><Check className="h-4 w-4" /> Salva campi</Button>
+      <Button variant="ghost" onClick={addField} disabled={saving}><Plus className="h-4 w-4" /> Aggiungi campo</Button>
+      <Button onClick={() => onUpdate(fields)} disabled={saving}>{saving ? "Salvataggio..." : <><Check className="h-4 w-4" /> Salva campi</>}</Button>
     </div>
   </section>;
 }
