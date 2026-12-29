@@ -157,20 +157,13 @@ function itemFromRow(row: any): QuoteItem {
 
 function quoteFromRow(row: any): Quote {
   const client = row.clients;
-  // Un preventivo in bozza o inviato la cui validità è passata (data
-  // italiana) risulta scaduto, senza doverlo segnare a mano.
-  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome" }).format(new Date());
-  const status: QuoteStatus =
-    (row.status === "draft" || row.status === "sent") && row.valid_until && String(row.valid_until).slice(0, 10) < today
-      ? "expired"
-      : row.status;
   return {
     id: row.id,
     clientId: row.client_id,
     quoteNumber: row.quote_number,
     date: row.date,
     validUntil: row.valid_until,
-    status,
+    status: row.status,
     subtotal: Number(row.subtotal),
     discount: Number(row.discount),
     globalDiscount: Number(row.global_discount ?? 0),
@@ -250,16 +243,7 @@ export function useUpdateProfile() {
 
 async function fetchClients(userId: string, search?: string) {
   let query = supabase.from("clients").select("*").eq("user_id", userId).order("company_name", { ascending: true });
-  if (search) {
-    // Cerca su azienda, nome, email e telefono. I caratteri speciali della
-    // sintassi or() di PostgREST vanno rimossi dal termine cercato.
-    const term = search.replace(/[%_,()*\\]/g, " ").trim();
-    if (term) {
-      query = query.or(
-        `company_name.ilike.%${term}%,name.ilike.%${term}%,email.ilike.%${term}%,phone.ilike.%${term}%`,
-      );
-    }
-  }
+  if (search) query = query.ilike("company_name", `%${search}%`);
   const { data: rows, error } = await query;
   if (error) throw error;
   const { data: quoteRows, error: qError } = await supabase.from("quotes").select("client_id").eq("user_id", userId);
@@ -317,6 +301,7 @@ export function useUpdateClient() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: ClientInput }) => {
+      requireUserId(userId);
       const { data: updated, error } = await supabase
         .from("clients")
         .update({
@@ -349,6 +334,7 @@ export function useDeleteClient() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id }: { id: number }) => {
+      requireUserId(userId);
       const { error } = await supabase.from("clients").delete().eq("id", id).eq("user_id", userId);
       if (error) throw error;
     },
@@ -439,21 +425,30 @@ async function insertQuote(userId: string, data: QuoteInput) {
     .select("id")
     .single();
   if (error) throw error;
-  const quoteNumber = `PREV-${data.date.slice(0, 4)}-${String(created.id).padStart(4, "0")}`;
-  await supabase.from("quotes").update({ quote_number: quoteNumber }).eq("id", created.id);
-  await supabase.from("quote_items").insert(
-    calculated.items.map((item, index) => ({
-      quote_id: created.id,
-      description: item.description,
-      quantity: item.quantity,
-      unit: item.unit,
-      unit_price: item.unitPrice,
-      discount: item.discount,
-      vat_rate: item.vatRate,
-      total: item.total,
-      sort_order: index,
-    })),
-  );
+  try {
+    const quoteNumber = `PREV-${data.date.slice(0, 4)}-${String(created.id).padStart(4, "0")}`;
+    const { error: numberError } = await supabase.from("quotes").update({ quote_number: quoteNumber }).eq("id", created.id);
+    if (numberError) throw numberError;
+    const { error: itemsError } = await supabase.from("quote_items").insert(
+      calculated.items.map((item, index) => ({
+        quote_id: created.id,
+        description: item.description,
+        quantity: item.quantity,
+        unit: item.unit,
+        unit_price: item.unitPrice,
+        discount: item.discount,
+        vat_rate: item.vatRate,
+        total: item.total,
+        sort_order: index,
+      })),
+    );
+    if (itemsError) throw itemsError;
+  } catch (err) {
+    // Compensazione: se numero/voci non sono state scritte, non lasciare un preventivo orfano/incompleto.
+    await supabase.from("quote_items").delete().eq("quote_id", created.id);
+    await supabase.from("quotes").delete().eq("id", created.id);
+    throw err;
+  }
   return created.id as number;
 }
 
@@ -482,6 +477,7 @@ export function useUpdateQuote() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: QuoteInput }) => {
+      requireUserId(userId);
       const calculated = calculateQuote(data.items, data.globalDiscount ?? 0);
       const { error } = await supabase
         .from("quotes")
@@ -502,8 +498,9 @@ export function useUpdateQuote() {
         .eq("id", id)
         .eq("user_id", userId);
       if (error) throw error;
-      await supabase.from("quote_items").delete().eq("quote_id", id);
-      await supabase.from("quote_items").insert(
+      const { error: deleteItemsError } = await supabase.from("quote_items").delete().eq("quote_id", id);
+      if (deleteItemsError) throw new Error(`Preventivo aggiornato ma le voci non sono state sostituite: ${deleteItemsError.message}. Ricarica e verifica il preventivo.`);
+      const { error: insertItemsError } = await supabase.from("quote_items").insert(
         calculated.items.map((item, index) => ({
           quote_id: id,
           description: item.description,
@@ -516,6 +513,7 @@ export function useUpdateQuote() {
           sort_order: index,
         })),
       );
+      if (insertItemsError) throw new Error(`Preventivo aggiornato ma le voci non sono state salvate: ${insertItemsError.message}. Ricarica e verifica il preventivo.`);
       const { data: row, error: readError } = await supabase.from("quotes").select(QUOTE_SELECT).eq("id", id).single();
       if (readError) throw readError;
       return quoteFromRow(row);
@@ -534,7 +532,12 @@ export function useDeleteQuote() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id }: { id: number }) => {
-      await supabase.from("quote_items").delete().eq("quote_id", id);
+      requireUserId(userId);
+      const { data: owned, error: ownError } = await supabase.from("quotes").select("id").eq("id", id).eq("user_id", userId).maybeSingle();
+      if (ownError) throw ownError;
+      if (!owned) throw new Error("Preventivo non trovato o non di tua proprietà");
+      const { error: itemsError } = await supabase.from("quote_items").delete().eq("quote_id", id);
+      if (itemsError) throw itemsError;
       const { error } = await supabase.from("quotes").delete().eq("id", id).eq("user_id", userId);
       if (error) throw error;
     },
@@ -607,22 +610,10 @@ async function fetchEntitlement(userId: string): Promise<Entitlement> {
     .eq("reward_date", rewardDate);
   if (eventsError) throw eventsError;
   const isTemporaryPremium = Boolean(expiresAt);
-  // Il piano assegnato dall'amministratore (profiles.subscription_status)
-  // deve valere quanto le sessioni Premium temporanee: prima veniva
-  // ignorato e un account Premium risultava sempre FREE.
-  const { data: profileRow } = await supabase
-    .from("profiles")
-    .select("subscription_status, subscription_expires_at")
-    .eq("id", userId)
-    .maybeSingle();
-  const subscriptionActive =
-    profileRow?.subscription_status === "premium" &&
-    (!profileRow.subscription_expires_at || new Date(profileRow.subscription_expires_at) > now);
-  const isPremium = subscriptionActive || isTemporaryPremium;
   return {
-    plan: subscriptionActive ? "PREMIUM" : isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
-    effectivePlan: subscriptionActive ? "PREMIUM" : isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
-    isPremium,
+    plan: isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
+    effectivePlan: isTemporaryPremium ? "TEMPORARY_PREMIUM" : "FREE",
+    isPremium: isTemporaryPremium,
     temporaryExpiresAt: expiresAt?.toISOString() ?? null,
     rewardsUsedToday: events?.length ?? 0,
     rewardsLimit: REWARD_LIMIT,
@@ -745,6 +736,7 @@ export function useUpdatePriceItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: PriceListItemInput }) => {
+      requireUserId(userId);
       const { data: updated, error } = await supabase
         .from("price_list_items")
         .update({ name: data.name, description: data.description, unit: data.unit, unit_price: data.unitPrice, vat_rate: data.vatRate, category: data.category })
@@ -764,6 +756,7 @@ export function useDeletePriceItem() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id }: { id: number }) => {
+      requireUserId(userId);
       const { error } = await supabase.from("price_list_items").delete().eq("id", id).eq("user_id", userId);
       if (error) throw error;
     },
@@ -855,6 +848,7 @@ export function useUpdateAppointment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id, data }: { id: number; data: AppointmentInput }) => {
+      requireUserId(userId);
       const { data: updated, error } = await supabase
         .from("appointments")
         .update({ client_id: data.clientId, title: data.title, notes: data.notes, location: data.location, starts_at: data.startsAt, ends_at: data.endsAt, status: data.status })
@@ -874,6 +868,7 @@ export function useDeleteAppointment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ id }: { id: number }) => {
+      requireUserId(userId);
       const { error } = await supabase.from("appointments").delete().eq("id", id).eq("user_id", userId);
       if (error) throw error;
     },
@@ -1163,5 +1158,4 @@ export const getGetProfileQueryKey = (userId?: string) => ["profile", userId];
 export const getGetDashboardSummaryQueryKey = (userId?: string) => ["dashboard", userId];
 export const getListClientsQueryKey = (userId?: string) => ["clients", userId];
 export const getListQuotesQueryKey = (userId?: string) => ["quotes", userId];
-export const getGetQuoteQueryKey = (userId?: string, id?: number) => ["quote", userId, id];
 export const getGetEntitlementsQueryKey = (userId?: string) => ["entitlements", userId];
